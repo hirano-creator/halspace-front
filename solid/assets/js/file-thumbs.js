@@ -12,7 +12,10 @@
 const FileThumbs = (() => {
   const EXTS = ['pdf', 'stl', 'stp', 'step'];
   const MAX_BYTES = 30 * 1024 * 1024;
-  const OUT = 160;                       // 保存する画像の一辺(px)。表示は 52px なので高解像度画面でも足りる
+  const OUT = 160;                       // 保存する画像の一辺(px)。表示は 68px なので高解像度画面でも足りる
+  /* 作り方の版。描き方を変えたら上げる（API は版が上がったときだけ上書きを受け付ける）。
+     3D: 2 = 灰色の立体＋輪郭線（CAD のシェーディング表示）。1 は青一色だった */
+  const VER = { pdf: 1, stl: 2, stp: 2, step: 2 };
   const BG = '#f4f6fa';
   const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
   const PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -27,6 +30,9 @@ const FileThumbs = (() => {
 
   const extOf = name => String(name || '').split('.').pop().toLowerCase();
   const isTarget = f => EXTS.includes(extOf(f.file_name));
+  const needVer = f => VER[extOf(f.file_name)] || 1;
+  /* まだ無い、または古い版の画像（'none' は作り直さない） */
+  const isStale = f => !f.thumb_url || (f.thumb_url !== 'none' && (f.thumb_ver || 1) < needVer(f));
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   function stableUrl(f) {
@@ -52,9 +58,9 @@ const FileThumbs = (() => {
   }
 
   function applyToDom(id, url, name) {
-    urlCache.set(id, { url, at: Date.now() });
+    urlCache.set(id, { url, at: Date.now(), fresh: true });
     document.querySelectorAll(`.file-thumb-slot[data-thumb-id="${id}"]`).forEach(el => {
-      if (el.classList.contains('has-thumb')) return;
+      el.querySelector('.file-thumb-img')?.remove();   // 古い版の画像は差し替える
       el.insertAdjacentHTML('afterbegin', imgHtml(url, name));
       el.classList.add('has-thumb');
     });
@@ -65,6 +71,7 @@ const FileThumbs = (() => {
     const token = sessionStorage.getItem('space_token');
     const fd = new FormData();
     if (blob) fd.append('thumb', blob, 'thumb.jpg'); else fd.append('none', '1');
+    fd.append('ver', String(needVer(f)));
     const res = await fetch(`${API_BASE}/files/${f.id}/thumb`, {
       method: 'POST',
       headers: { 'Accept': 'application/json', ...(token ? { 'Authorization': `Bearer ${token}` } : {}) },
@@ -73,6 +80,7 @@ const FileThumbs = (() => {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     f.thumb_url = data.thumb_url;
+    f.thumb_ver = data.thumb_ver;
     if (data.thumb_url && data.thumb_url !== 'none') applyToDom(f.id, data.thumb_url, f.file_name);
   }
 
@@ -223,16 +231,21 @@ const FileThumbs = (() => {
       gl.setPixelRatio(1);
       gl.setSize(SIZE, SIZE);
     }
+    /* CAD の「シェーディング＋エッジ表示」に寄せる: 灰色の立体に、面の折れ目だけ濃い線を引く */
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(BG);
-    scene.add(new THREE.AmbientLight(0xffffff, 0.55));
-    const d1 = new THREE.DirectionalLight(0xffffff, 0.8); d1.position.set(1, 2, 3); scene.add(d1);
-    const d2 = new THREE.DirectionalLight(0x88aaff, 0.4); d2.position.set(-2, -1, -2); scene.add(d2);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f98, 0.65));
 
     geometry.computeVertexNormals();
-    const mat = new THREE.MeshPhongMaterial({ color: 0x0984e3, specular: 0x3399ff, shininess: 50, side: THREE.DoubleSide });
+    const mat = new THREE.MeshPhongMaterial({
+      color: 0xc3c8cf, specular: 0x333333, shininess: 35, side: THREE.DoubleSide,
+      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,   // 輪郭線が面に埋もれないように
+    });
     const mesh = new THREE.Mesh(geometry, mat);
     scene.add(mesh);
+    const edgeGeo = new THREE.EdgesGeometry(geometry, 30);
+    const edgeMat = new THREE.LineBasicMaterial({ color: 0x2d3139 });
+    scene.add(new THREE.LineSegments(edgeGeo, edgeMat));
 
     const box = new THREE.Box3().setFromObject(mesh);
     const center = box.getCenter(new THREE.Vector3());
@@ -241,6 +254,11 @@ const FileThumbs = (() => {
     const dist = radius / Math.sin(THREE.MathUtils.degToRad(35 / 2)) * 1.05;
     camera.position.copy(center).add(new THREE.Vector3(1, 0.8, 1.2).normalize().multiplyScalar(dist));
     camera.lookAt(center);
+    // 光はカメラの斜め上から当てる（どの向きの部品でも手前の面が暗くならない）
+    const key = new THREE.DirectionalLight(0xffffff, 0.75);
+    key.position.copy(camera.position).add(new THREE.Vector3(0, radius, 0));
+    key.target.position.copy(center);
+    scene.add(key, key.target);
 
     gl.render(scene, camera);
     const c = document.createElement('canvas');
@@ -249,6 +267,8 @@ const FileThumbs = (() => {
 
     geometry.dispose();
     mat.dispose();
+    edgeGeo.dispose();
+    edgeMat.dispose();
     return toJpeg(shrinkTo(c));
   }
 
@@ -281,12 +301,12 @@ const FileThumbs = (() => {
         if (!en.isIntersecting) return;
         observer.unobserve(en.target);
         const f = en.target._thumbFile;
-        if (f && !f.thumb_url) enqueue({ f });
+        if (f && isStale(f)) enqueue({ f });
       });
     }, { rootMargin: '200px' });
-    area.querySelectorAll('.file-thumb-slot:not(.has-thumb)').forEach(el => {
+    area.querySelectorAll('.file-thumb-slot').forEach(el => {
       const f = byId.get(Number(el.dataset.thumbId));
-      if (!f || f.thumb_url || busy.has(f.id) || (f.file_size || 0) > MAX_BYTES) return;
+      if (!f || !isStale(f) || busy.has(f.id) || urlCache.get(f.id)?.fresh || (f.file_size || 0) > MAX_BYTES) return;
       el._thumbFile = f;
       observer.observe(el);
     });

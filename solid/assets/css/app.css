@@ -1946,8 +1946,9 @@ body.has-bulk-bar .toast-container { bottom: 100px; }
 
 /* ファイル一覧のサムネイル（PDF / STL / STEP、file-thumbs.js）。画像が無い間はアイコンを出す */
 .file-thumb-slot { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+/* 行の上下の余白(10px)に食い込ませて大きく見せる。レイアウト上の高さは 68-8*2=52px のままなので行の外枠は変わらない */
 .file-thumb-slot.has-thumb {
-  width: 52px; height: 52px; border-radius: 6px; overflow: hidden; cursor: pointer;
+  width: 68px; height: 68px; margin: -8px 0; border-radius: 6px; overflow: hidden; cursor: pointer;
   border: 1px solid var(--border); background: #f4f6fa;
 }
 .file-thumb-slot.has-thumb .file-thumb-icon { display: none; }
