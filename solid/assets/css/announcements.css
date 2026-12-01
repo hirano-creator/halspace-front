@@ -55,7 +55,16 @@
 }
 .an-by .sp { flex: 1; }
 .an-av { width: 22px; height: 22px; border-radius: 50%; background: var(--primary); color: #fff; display: grid; place-items: center; font-size: 10px; font-weight: 700; }
-.an-only { font-size: 10px; font-weight: 700; color: #6c5ce7; background: #efecff; border-radius: 4px; padding: 1px 6px; }
+/* 社内管理者だけに出るボタンの説明（乗せたときだけ上に出す） */
+.an-admin-tip { position: relative; }
+.an-admin-tip::after {
+  content: attr(data-tip); position: absolute; bottom: calc(100% + 8px); right: 0;
+  background: #2d3436; color: #fff; font-size: 12px; font-weight: 500; line-height: 1.5;
+  padding: 6px 10px; border-radius: 6px; white-space: nowrap; pointer-events: none;
+  opacity: 0; transform: translateY(4px); transition: opacity .15s, transform .15s; z-index: 30;
+}
+.an-admin-tip:hover::after, .an-admin-tip:focus-visible::after { opacity: 1; transform: translateY(0); }
+@media (hover: none) { .an-admin-tip::after { display: none; } }
 .an-text { font-size: 14.5px; line-height: 2; color: #3d4548; word-break: break-word; }
 .an-text p + p { margin-top: 12px; }
 .an-text a { color: var(--blue); }

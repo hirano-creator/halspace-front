@@ -34,6 +34,8 @@ const IMAGE_EXTS = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
 const VIDEO_EXTS = ['mp4', 'mov', 'm4v', 'avi', 'wmv', 'mkv', 'webm', 'flv', 'mpg', 'mpeg', '3gp'];
 const MAX_BYTES = 50 * 1024 * 1024;
 const MAX_FILES = 20;
+/* 編集・既読のボタンに乗せたときの説明（発注者・モデラーにはボタンごと出さない） */
+const ADMIN_TIP = 'このボタンは社内管理者のみ表示されます';
 /* viewer.html で開ける形式（viewer.html の OFFICE_KIND と揃える） */
 const PREVIEW_EXTS = ['pdf', 'dxf', 'dwg', 'stl', 'stp', 'step',
   'xlsx', 'xlsm', 'xls', 'csv', 'docx', 'docm', 'doc', 'pptx', 'pptm', 'ppt'];
@@ -244,9 +246,9 @@ function renderDetail() {
     <div class="an-by">
       <span class="an-av">${esc((a.author || '?').charAt(0))}</span>${esc(a.author || '')}
       <span class="an-date">${a.is_draft ? '' : fmtDate(a.published_at)}</span>
-      ${CAN_WRITE ? `<span class="sp"></span><span class="an-only">社内管理者のみ</span>
-        <button type="button" class="btn btn-outline btn-sm" id="anEdit"><i class="fa-solid fa-pen"></i> 編集</button>
-        ${stats ? `<span class="an-readers-wrap"><button type="button" class="btn btn-outline btn-sm" id="anReadersBtn"><i class="fa-solid fa-eye"></i> 既読 ${stats.read}/${stats.total}人</button><div id="anReaders"></div></span>` : ''}` : ''}
+      ${CAN_WRITE ? `<span class="sp"></span>
+        <button type="button" class="btn btn-outline btn-sm an-admin-tip" data-tip="${ADMIN_TIP}" id="anEdit"><i class="fa-solid fa-pen"></i> 編集</button>
+        ${stats ? `<span class="an-readers-wrap"><button type="button" class="btn btn-outline btn-sm an-admin-tip" data-tip="${ADMIN_TIP}" id="anReadersBtn"><i class="fa-solid fa-eye"></i> 既読 ${stats.read}/${stats.total}人</button><div id="anReaders"></div></span>` : ''}` : ''}
     </div>
     ${imgs[0] ? `<button type="button" class="an-hero" data-lb="0"><img data-fid="${imgs[0].id}" alt="${esc(imgs[0].file_name)}"></button>` : ''}
     <div class="an-text">${renderBody(a.body)}</div>
