@@ -1061,7 +1061,7 @@ function renderFileSection(area, files, opts = {}) {
       ${selectable ? `<input type="checkbox" class="file-select-cb" data-file-id="${f.id}"
               ${isSel ? 'checked' : ''} aria-label="このファイルを選択">` : ''}
       <div class="file-item-main">
-        ${getFileIcon(f.file_name)}
+        ${window.FileThumbs ? FileThumbs.slot(f, getFileIcon(f.file_name)) : getFileIcon(f.file_name)}
         <div class="file-item-info">
           <div class="file-item-name">${name}</div>
           <div style="font-size:12px;color:var(--muted);">
@@ -1171,6 +1171,12 @@ function renderFileSection(area, files, opts = {}) {
 
   area.innerHTML = html;
   syncFolderCheckboxes(area);
+  // PDF / STL / STEP のサムネイル（まだ無いものは画面に入ったときに作る）
+  if (window.FileThumbs) FileThumbs.fill(area, files);
+  // サムネイルを押したらプレビューを開く（目のボタンと同じ）
+  area.querySelectorAll('.file-thumb-slot').forEach(el => {
+    el.addEventListener('click', () => el.closest('.upload-file-item')?.querySelector('.file-preview-btn')?.click());
+  });
   if (showFolderNotes) layoutFolderNoteCells();
 
   // フォルダ行の開閉トグル（チェックボックス・ボタンのクリックは伝播させない）
