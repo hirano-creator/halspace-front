@@ -47,8 +47,11 @@
 .qr-quick button { font-size:12px; border:1px solid var(--border-md); background:var(--white); border-radius:999px; padding:4px 11px; color:var(--muted); font-weight:700; cursor:pointer; font-family:inherit; }
 .qr-quick button.on { border-color:var(--primary); color:var(--primary); background:#fff4ee; }
 .qr-quick b { font-family:'Poppins',sans-serif; margin-left:3px; }
-.qr-list { background:var(--white); border:1px solid var(--border); border-radius:10px; overflow:hidden; }
-.qr-l-hdr, .qr-row { display:grid; grid-template-columns:64px minmax(0,1fr) 210px 150px 16px; gap:14px; align-items:center; }
+.qr-list { background:var(--white); border:1px solid var(--border); border-radius:10px; }
+/* 既読のポップアップを枠の外まで出すため overflow は切らず、角の丸みは見出しと最後の行で付ける */
+.qr-list .qr-l-hdr { border-radius:10px 10px 0 0; }
+.qr-list .qr-row:last-child { border-radius:0 0 10px 10px; }
+.qr-l-hdr, .qr-row { display:grid; grid-template-columns:64px minmax(0,1fr) 190px 130px 120px 16px; gap:14px; align-items:center; }
 .qr-l-hdr { padding:8px 16px; font-size:11px; font-weight:700; color:var(--muted); background:#fafbfc; border-bottom:1px solid var(--border); }
 .qr-row { padding:12px 16px; border-bottom:1px solid var(--border); cursor:pointer; }
 .qr-row:last-child { border-bottom:none; }
@@ -60,6 +63,37 @@
 .qr-row .col { font-size:12px; line-height:1.7; color:var(--muted); }
 .qr-row .col b { color:var(--text); }
 .qr-row .go { color:#c9ced4; }
+.qr-row.unread .t { font-weight:900; }
+.qr-dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--primary); margin-right:5px; vertical-align:1px; }
+.qr-unread { display:inline-flex; align-items:center; font-size:10.5px; font-weight:700; color:var(--primary); background:#fff1ea; border-radius:999px; padding:1px 8px; }
+.qr-quick button.has-unread:not(.on) { border-color:#f5b49a; color:var(--primary); }
+
+/* 既読の欄（提出後に開いた人。押すと会社ごとの一覧） */
+.qr-rd-wrap { position:relative; }
+.qr-rd-cell { display:flex; flex-direction:column; align-items:flex-start; gap:4px; border:none; background:none; font:inherit; padding:5px 6px; margin:-5px -6px; border-radius:8px; cursor:pointer; text-align:left; }
+.qr-rd-cell:hover { background:#fff1ea; }
+.qr-rd-none { color:#c9ced4; font-size:12px; }
+.qr-faces { display:flex; }
+.qr-face { width:24px; height:24px; border-radius:50%; border:2px solid #fff; margin-left:-7px; display:grid; place-items:center; font-size:10px; font-weight:700; color:#fff; background:#b2bec3; }
+.qr-face:first-child { margin-left:0; }
+.qr-face.hal { background:var(--hal); } .qr-face.lcz { background:var(--lcz); }
+.qr-face.more { background:#e5e7eb; color:var(--muted); font-family:'Poppins',sans-serif; }
+.qr-face.none { background:#f1f2f3; color:#b2bec3; }
+.qr-rd-n { font-size:11.5px; color:var(--muted); white-space:nowrap; }
+.qr-rd-n b { color:var(--text); font-family:'Poppins',sans-serif; }
+.qr-readers { position:absolute; right:0; top:calc(100% + 6px); width:340px; max-width:calc(100vw - 32px); background:var(--white); border:1px solid var(--border); border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,.14); z-index:30; cursor:default; }
+.qr-rd-h { display:flex; align-items:center; padding:10px 14px; border-bottom:1px solid var(--border); font-weight:900; font-size:13px; }
+.qr-rd-h .sp { flex:1; }
+.qr-rd-h button { border:none; background:none; color:#9aa4a8; cursor:pointer; font-size:14px; }
+.qr-rd-b { max-height:300px; overflow:auto; padding:4px 14px; }
+.qr-rd-co { padding:8px 0; border-bottom:1px solid #f0f1f3; font-size:12.5px; font-weight:700; }
+.qr-rd-co:last-child { border-bottom:none; }
+.qr-rd-co small { color:var(--muted); font-family:'Poppins',sans-serif; margin-left:4px; }
+.qr-rd-co > div { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+.qr-rd-p { font-size:11.5px; font-weight:400; border-radius:20px; padding:2px 9px; background:#f1f2f3; color:#9aa4a8; }
+.qr-rd-p.on { background:#e6f7f1; color:#0b8a66; }
+.qr-rd-p i { font-size:9px; margin-right:3px; }
+.qr-rd-f { font-size:11px; color:var(--muted); padding:8px 14px; border-top:1px solid var(--border); }
 .qr-client-sum { background:var(--white); border:1px solid var(--border); border-left:4px solid var(--primary); border-radius:10px; padding:11px 14px; margin-bottom:10px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
 .qr-client-sum .nm { font-size:14.5px; font-weight:700; display:flex; align-items:center; gap:8px; }
 .qr-client-sum .ss { display:flex; gap:12px; font-size:12px; color:var(--muted); flex-wrap:wrap; margin-top:2px; }
@@ -229,13 +263,16 @@
   .qr-grid[data-view="form"] .qr-prev { display:none; }
   .qr-grid[data-view="prev"] .qr-form { display:none; }
   .qr-prev { position:static; }
-  .qr-l-hdr, .qr-row { grid-template-columns:64px minmax(0,1fr) 190px 16px; }
+  .qr-l-hdr, .qr-row { grid-template-columns:64px minmax(0,1fr) 190px 110px 16px; }
   .qr-l-hdr .c-date, .qr-row .c-date { display:none; }
 }
 @container qr (max-width: 760px) {
   .qr-l-hdr { display:none; }
   .qr-row { grid-template-columns:56px minmax(0,1fr); gap:10px; padding:12px; }
-  .qr-row .c-st { grid-column:2; } .qr-row .go { display:none; }
+  .qr-row .c-st, .qr-row .c-rd { grid-column:2; } .qr-row .go { display:none; }
+  .qr-row .c-rd:has(.qr-rd-none) { display:none; }
+  .qr-rd-cell { flex-direction:row; align-items:center; gap:8px; }
+  .qr-readers { left:0; right:auto; }
   .qr-ev { grid-template-columns:minmax(0,1fr); }
   .qr-ev-toggle { display:flex; width:100%; justify-content:space-between; align-items:center; background:none; border:none; padding:0; font:inherit; font-size:13px; font-weight:700; color:var(--text); cursor:pointer; }
   .qr-ev-card:not(.open) .qr-ev { display:none; }
@@ -245,6 +282,11 @@
   .qr-steps .s small { display:none; }
   .qr-paper-scroll { padding:8px; max-height:none; }
   .qr-prev .qr-paper { padding:18px 13px; } .qr-prev .qr-paper th { width:78px; white-space:normal; } .qr-prev .qr-paper .doc-top { flex-direction:column; }
+}
+@media (max-width: 640px) {
+  /* 狭い画面では行の位置に関係なく画面の下に出す（はみ出さないように） */
+  .qr-readers { position:fixed; left:12px; right:12px; bottom:12px; top:auto; width:auto; max-width:none; }
+  .qr-rd-b { max-height:50vh; }
 }
 @container qr (max-width: 560px) {
   .qr-kv { grid-template-columns:1fr; gap:0; } .qr-kv dt { margin-top:6px; }

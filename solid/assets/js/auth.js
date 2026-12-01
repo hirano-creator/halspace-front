@@ -352,7 +352,7 @@ async function _renderNewsPop(pop) {
    どちらも同じ2社専用なので判定は1回で兼ねる（外部リンクのAPIも solid.quality で守っている）。
    2社の判定はAPI（solid.quality ミドルウェア）が正。is_operator は HaLSpace しか表せず、
    solid_type=id_modeler は他社のモデラー個人にも付くため、候補になりうる人だけ
-   /access に問い合わせ、200 なら表示・件数バッジ（自分の番）を出す。403 なら出さない。
+   /access に問い合わせ、200 なら表示・件数バッジ（自分の番＋未読）を出す。403 なら出さない。
    api/wnFetch には依存しない（このファイルは What'sNo からも読み込まれるため）。 */
 function applyQualityNav(user) {
   const links = ['navQuality', 'navLinks'].map(id => document.getElementById(id)).filter(Boolean);
@@ -373,13 +373,18 @@ function applyQualityNav(user) {
     const d = await res.json();
     sessionStorage.setItem(cacheKey, '1');
     show(true);
-    const badge = document.getElementById('navQualityBadge');
-    if (badge && !document.body.classList.contains('qr-body')) {
-      const n = d.my_turn ?? 0;
-      badge.textContent = n > 99 ? '99+' : n;
-      badge.style.display = n > 0 ? '' : 'none';
-    }
+    if (!document.body.classList.contains('qr-body')) solidQualitySetBadge(d.my_turn ?? 0, d.unread ?? 0);
   }).catch(() => { /* 出せないだけなので黙って諦める */ });
+}
+/* 「不具合対策書」の件数バッジ = 自分の番 ＋ まだ見ていない提出済みの対策書。
+   不具合対策書の画面では一覧の結果から同じ関数で付け直す */
+function solidQualitySetBadge(myTurn, unread) {
+  const badge = document.getElementById('navQualityBadge');
+  if (!badge) return;
+  const n = myTurn + unread;
+  badge.textContent = n > 99 ? '99+' : n;
+  badge.style.display = n > 0 ? '' : 'none';
+  badge.title = [myTurn ? `あなたの番 ${myTurn}件` : '', unread ? `未読の対策書 ${unread}件` : ''].filter(Boolean).join(' / ');
 }
 /* role=サイト権限、solidType=発注者/モデラー種別（solidアプリ内でのみ意味を持つ） */
 function roleLabel(role, solidType) {

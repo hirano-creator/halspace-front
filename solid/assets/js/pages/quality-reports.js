@@ -112,10 +112,42 @@ function stChip(r) {
 }
 const clientTag = r => `<span class="qr-client"><i class="fa-regular fa-building"></i>${esc(clientName(r))}</span>`;
 function updateBadge() {
-  const n = REPORTS.filter(isMine).length;
-  const b = $('navQualityBadge');
-  if (b) { b.textContent = n > 99 ? '99+' : n; b.style.display = n ? '' : 'none'; }
+  if (typeof solidQualitySetBadge === 'function') solidQualitySetBadge(REPORTS.filter(isMine).length, REPORTS.filter(r => r.unread).length);
 }
+
+/* ───────── 既読（提出後に開いた人。提出後に直すと数え直し） ───────── */
+const SIDE_CLS = { hal: 'hal', lcz: 'lcz' };
+function readsCell(r) {
+  if (!r.reads) return '<span class="qr-rd-none" title="提出後から数えます">—</span>';
+  const f = r.reads.faces || [], more = r.reads.read - f.length;
+  return `<button type="button" class="qr-rd-cell" data-readers="${r.id}" title="見た人を表示">
+    <span class="qr-faces">${f.map(x => `<span class="qr-face ${SIDE_CLS[x.side] || ''}" title="${esc(x.name)}">${esc([...(x.name || '?')][0])}</span>`).join('')}${more > 0 ? `<span class="qr-face more">+${more}</span>` : ''}${f.length ? '' : '<span class="qr-face none"><i class="fa-regular fa-eye-slash"></i></span>'}</span>
+    <span class="qr-rd-n"><i class="fa-solid fa-eye"></i> <b>${r.reads.read}</b>/${r.reads.total}人</span></button>`;
+}
+async function openReaders(btn) {
+  const wrap = btn.closest('.qr-rd-wrap');
+  const box = wrap.querySelector('.qr-readers-pop');
+  const wasOpen = !!box.innerHTML;
+  closeReaders();
+  if (wasOpen) return;
+  box.innerHTML = '<div class="qr-readers"><div class="qr-empty"><i class="fa-solid fa-spinner fa-spin"></i></div></div>';
+  try {
+    const d = await api.get(`${BASE}/${btn.dataset.readers}/readers`);
+    if (!box.innerHTML) return;
+    box.innerHTML = `<div class="qr-readers">
+      <div class="qr-rd-h">既読 ${d.read}/${d.total}人<span class="sp"></span><button type="button" data-rdclose title="閉じる"><i class="fa-solid fa-xmark"></i></button></div>
+      <div class="qr-rd-b">${d.groups.map(g => `<div class="qr-rd-co"><span class="qr-who ${SIDE_CLS[g.side] || ''}">${g.side === 'lcz' ? 'HILANO' : 'HaLSpace'}</span> ${esc(g.company)}<small>${g.users.filter(u => u.read).length}/${g.users.length}</small>
+        <div>${g.users.map(u => `<span class="qr-rd-p${u.read ? ' on' : ''}" title="${u.read ? esc(u.read_at) + ' に見ました' : 'まだ見ていません'}">${u.read ? '<i class="fa-solid fa-check"></i>' : ''}${esc(u.name)}</span>`).join('')}</div></div>`).join('')}</div>
+      <div class="qr-rd-f"><i class="fa-regular fa-clock"></i> ${esc(d.since)} の提出・修正より後に開いた人を数えています</div></div>`;
+  } catch (e) {
+    box.innerHTML = `<div class="qr-readers"><div class="qr-empty">読み込めませんでした: ${esc(e.message)}</div></div>`;
+  }
+}
+function closeReaders() { document.querySelectorAll('.qr-readers-pop').forEach(b => { b.innerHTML = ''; }); }
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-rdclose]') || !e.target.closest('.qr-rd-wrap')) closeReaders();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeReaders(); });
 
 /* ───────── 読み込み ───────── */
 async function loadList() {
@@ -139,8 +171,18 @@ async function loadList() {
 }
 function syncSummary(r) {
   const i = REPORTS.findIndex(x => x.id === r.id);
-  if (i >= 0) REPORTS[i] = r; else REPORTS.unshift(r);
+  // 詳細の返りには既読の欄が無いので、一覧に戻って取り直すまでは前の値を残す
+  if (i >= 0) REPORTS[i] = { ...r, reads: REPORTS[i].reads, unread: REPORTS[i].unread }; else REPORTS.unshift(r);
   updateBadge();
+}
+/* 一覧に戻ったときに既読の人数などを取り直す。失敗しても今の一覧はそのまま残す */
+async function refreshListQuietly() {
+  try {
+    const d = await api.get(BASE);
+    if (!d || CUR) return;
+    SIDE = d.side; REPORTS = d.reports;
+    buildFilters(); renderList(); updateBadge();
+  } catch { /* 前回の一覧を出したままにする */ }
 }
 
 /* ───────── 一覧（トップ） ───────── */
@@ -158,9 +200,11 @@ function buildFilters() {
 function renderList() {
   const q = $('lQ').value.trim(), cl = $('lClient').value, yr = $('lYear').value;
   const base = REPORTS.filter(r => (!cl || clientKey(r) === cl) && (!yr || r.found_on?.startsWith(yr)));
-  const Q = { all: ['すべて', () => true], mine: ['自分の番', isMine], wip: ['作成中', r => r.stage < 6], done: ['提出済み', r => r.stage >= 6] };
-  $('lQuick').innerHTML = Object.entries(Q).map(([k, [l, f]]) =>
-    `<button class="${quick === k ? 'on' : ''}" data-q="${k}">${k === 'mine' ? '<i class="fa-solid fa-hand-point-right"></i> ' : ''}${l}<b>${base.filter(f).length}</b></button>`).join('');
+  const Q = { all: ['すべて', () => true], mine: ['自分の番', isMine], unread: ['未読', r => !!r.unread], wip: ['作成中', r => r.stage < 6], done: ['提出済み', r => r.stage >= 6] };
+  $('lQuick').innerHTML = Object.entries(Q).map(([k, [l, f]]) => {
+    const n = base.filter(f).length;
+    return `<button class="${quick === k ? 'on' : ''}${k === 'unread' && n ? ' has-unread' : ''}" data-q="${k}">${k === 'mine' ? '<i class="fa-solid fa-hand-point-right"></i> ' : ''}${k === 'unread' && n ? '<span class="qr-dot"></span>' : ''}${l}<b>${n}</b></button>`;
+  }).join('');
   $('lQuick').querySelectorAll('button').forEach(b => b.onclick = () => { quick = b.dataset.q; renderList(); });
 
   const sub = base.filter(r => r.stage >= 6);
@@ -173,27 +217,37 @@ function renderList() {
   const list = base.filter(Q[quick][1]).filter(r => !q || text(r).includes(q))
     .sort((a, b) => (isMine(b) - isMine(a)) || (b.found_on || '').localeCompare(a.found_on || '') || b.id - a.id);
 
-  $('lList').innerHTML = list.map(r => `<div class="qr-row ${isMine(r) ? 'mine' : ''}" data-id="${r.id}">
+  $('lList').innerHTML = list.map(r => `<div class="qr-row ${isMine(r) ? 'mine' : ''} ${r.unread ? 'unread' : ''}" data-id="${r.id}">
       ${shotHtml(firstImg(r, 'defect') ?? firstImg(r, 'drawing'), false)}
-      <div style="min-width:0"><div class="m"><span class="docno">${esc(r.no)}</span>${r.defect_type ? `<span class="qr-type">${esc(r.defect_type)}</span>` : ''}</div>
+      <div style="min-width:0"><div class="m"><span class="docno">${esc(r.no)}</span>${r.defect_type ? `<span class="qr-type">${esc(r.defect_type)}</span>` : ''}${r.unread ? '<span class="qr-unread"><span class="qr-dot"></span>未読</span>' : ''}</div>
         <div class="t">${esc(r.title)}</div>
         <div class="m">${clientTag(r)}${pjHtml(r)}</div></div>
       <div class="c-st">${stChip(r)}</div>
       <div class="col c-date">ご指摘 <b>${md(r.found_on)}</b><br>${r.submitted_on ? `提出 <b>${md(r.submitted_on)}</b>` : '未提出'}</div>
+      <div class="c-rd qr-rd-wrap">${readsCell(r)}<div class="qr-readers-pop"></div></div>
       <i class="fa-solid fa-chevron-right go"></i></div>`).join('')
     || `<div class="qr-empty">${REPORTS.length ? '条件に合う記録はありません' : 'まだ記録はありません。「不具合を記録」から登録してください。'}</div>`;
-  $('lList').querySelectorAll('.qr-row').forEach(el => el.onclick = () => openDetail(+el.dataset.id, true));
+  $('lList').querySelectorAll('.qr-row').forEach(el => el.onclick = e => {
+    if (e.target.closest('.qr-rd-wrap')) {   // 既読の欄は一覧の上で開く（行を開かない）
+      const b = e.target.closest('[data-readers]');
+      if (b) openReaders(b);
+      return;
+    }
+    openDetail(+el.dataset.id, true);
+  });
   hydrateImages($('lList'));
 }
 ['lQ', 'lClient', 'lYear'].forEach(id => $(id).addEventListener(id === 'lQ' ? 'input' : 'change', renderList));
 
 function showList(push) {
+  const fromDetail = !!CUR;   // 中身から戻ったときだけ既読の人数などを取り直す（起動直後は取ったばかり）
   CUR = null;
   $('viewDetail').style.display = 'none';
   $('viewList').style.display = '';
   if (push) history.pushState({}, '', location.pathname);
   buildFilters(); renderList(); updateBadge();
   window.scrollTo(0, 0);
+  if (fromDetail) refreshListQuietly();
 }
 
 /* ───────── 中身（作成ウィザード） ───────── */
@@ -202,6 +256,8 @@ async function openDetail(id, push) {
     const d = await api.get(`${BASE}/${id}`);
     if (!d) return;
     SIDE = d.side; CUR = d.report; viewStep = null;
+    const sum = REPORTS.find(x => x.id === id);
+    if (sum?.unread) { sum.unread = false; updateBadge(); }   // 開いた時点で既読（人数は一覧に戻ったとき取り直す）
     if (push) history.pushState({ id }, '', `${location.pathname}?id=${id}`);
     $('viewList').style.display = 'none';
     $('viewDetail').style.display = '';
