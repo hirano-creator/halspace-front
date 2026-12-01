@@ -50,6 +50,97 @@ const SolidModelViewer = (() => {
     geo.setAttribute('normal', new THREE.BufferAttribute(out, 3));
   }
 
+  /* 角の線を作る。three.js の EdgesGeometry は「相手の三角形が見つからない辺」も全部線にするので、
+     頂点がぴったり揃っていないところ（面の境目の T 字つなぎなど）で三角形の分割線が模様のように出てしまう。
+     - STEP（geometry.userData.faceIds あり）: 元の CAD の面と面の境目だけを線にする
+     - STL: 2枚の三角形が CREASE_DEG より急に折れている辺だけを線にし、相手のいない辺は描かない */
+  function featureEdges(THREE, geo, creaseDeg = CREASE_DEG) {
+    const pos = geo.attributes.position.array, vcount = pos.length / 3;
+    const index = geo.index ? geo.index.array : null;
+    const tcount = (index ? index.length : vcount) / 3;
+    const faceIds = geo.userData && geo.userData.faceIds && geo.userData.faceIds.length === tcount ? geo.userData.faceIds : null;
+    const vert = (t, k) => index ? index[t * 3 + k] : t * 3 + k;
+
+    /* 同じ位置の頂点を1つにまとめる（モデルの大きさに対する比率で丸める） */
+    geo.computeBoundingBox();
+    const size = geo.boundingBox.getSize(new THREE.Vector3());
+    const inv = 1 / ((Math.max(size.x, size.y, size.z) || 1) * 1e-5);
+    const ids = new Map(), vid = new Int32Array(vcount);
+    for (let v = 0; v < vcount; v++) {
+      const key = Math.round(pos[v * 3] * inv) + ',' + Math.round(pos[v * 3 + 1] * inv) + ',' + Math.round(pos[v * 3 + 2] * inv);
+      let id = ids.get(key);
+      if (id === undefined) { id = ids.size; ids.set(key, id); }
+      vid[v] = id;
+    }
+    const n = ids.size;
+
+    let fn = null;
+    if (!faceIds) {
+      fn = new Float32Array(tcount * 3);
+      for (let t = 0; t < tcount; t++) {
+        const a = vert(t, 0) * 3, b = vert(t, 1) * 3, c = vert(t, 2) * 3;
+        const ax = pos[b] - pos[a], ay = pos[b + 1] - pos[a + 1], az = pos[b + 2] - pos[a + 2];
+        const bx = pos[c] - pos[a], by = pos[c + 1] - pos[a + 1], bz = pos[c + 2] - pos[a + 2];
+        const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+        const len = Math.hypot(nx, ny, nz) || 1;
+        fn[t * 3] = nx / len; fn[t * 3 + 1] = ny / len; fn[t * 3 + 2] = nz / len;
+      }
+    }
+    const cos = Math.cos(creaseDeg * Math.PI / 180);
+    const open = new Map();   // まだ相手が見つかっていない辺 → [三角形, 頂点a, 頂点b]
+    const out = [];
+    const push = (a, b) => out.push(pos[a * 3], pos[a * 3 + 1], pos[a * 3 + 2], pos[b * 3], pos[b * 3 + 1], pos[b * 3 + 2]);
+    for (let t = 0; t < tcount; t++) {
+      for (let k = 0; k < 3; k++) {
+        const a = vert(t, k), b = vert(t, (k + 1) % 3);
+        const ia = vid[a], ib = vid[b];
+        if (ia === ib) continue;                       // つぶれた三角形の辺
+        const key = ia < ib ? ia * n + ib : ib * n + ia;
+        const o = open.get(key);
+        if (!o) { open.set(key, [t, a, b]); continue; }
+        open.delete(key);
+        const t2 = o[0];
+        const draw = faceIds
+          ? faceIds[t] !== faceIds[t2]
+          : fn[t * 3] * fn[t2 * 3] + fn[t * 3 + 1] * fn[t2 * 3 + 1] + fn[t * 3 + 2] * fn[t2 * 3 + 2] < cos;
+        if (draw) push(a, b);
+      }
+    }
+    /* 相手のいない辺: STEP では面の外周（境目の T 字つなぎ・穴の縁）なので描く。STL では分割線の可能性が高いので描かない */
+    if (faceIds) open.forEach(o => push(o[1], o[2]));
+
+    const eg = new THREE.BufferGeometry();
+    eg.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+    return eg;
+  }
+
+  /* occt-import-js の結果を1つのジオメトリにまとめる。三角形ごとに元の CAD の面番号を userData.faceIds に残す */
+  function fromOcct(THREE, result) {
+    const positions = [], normals = [], indices = [], faces = [];
+    let offset = 0, faceBase = 0;
+    for (const m of (result.meshes || [])) {
+      const pos = m.attributes?.position?.array || [];
+      const nor = m.attributes?.normal?.array || [];
+      const idx = m.index?.array || [];
+      for (const v of pos) positions.push(v);
+      for (const v of nor) normals.push(v);
+      for (const i of idx) indices.push(i + offset);
+      const tri = idx.length / 3, fid = new Array(tri).fill(-1);
+      (m.brep_faces || []).forEach((f, j) => { for (let t = f.first; t <= f.last && t < tri; t++) fid[t] = faceBase + j; });
+      for (let t = 0; t < tri; t++) faces.push(fid[t] < 0 ? -1 - faceBase : fid[t]);   // 面の情報が無い三角形は部品ごとに1つの面扱い
+      faceBase += (m.brep_faces || []).length + 1;
+      offset += pos.length / 3;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    if (normals.length === positions.length) geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    if (indices.length) geo.setIndex(indices);
+    /* 面の情報が全部の部品にあるときだけ使う（無ければ STL と同じく折れ目の角度で線を引く） */
+    const meshes = (result.meshes || []).filter(m => (m.index?.array || []).length);
+    if (meshes.length && meshes.every(m => (m.brep_faces || []).length)) geo.userData.faceIds = Int32Array.from(faces);
+    return geo;
+  }
+
   function label(THREE, text, color) {
     const c = document.createElement('canvas'); c.width = c.height = 64;
     const ctx = c.getContext('2d');
@@ -84,7 +175,7 @@ const SolidModelViewer = (() => {
     scene.add(mesh);
     let edges = null;
     if (tris <= MAX_EDGE_TRIS) {
-      edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, CREASE_DEG), new THREE.LineBasicMaterial({ color: 0x1b1f24 }));
+      edges = new THREE.LineSegments(featureEdges(THREE, geometry), new THREE.LineBasicMaterial({ color: 0x1b1f24 }));
       scene.add(edges);
     }
 
@@ -208,5 +299,5 @@ const SolidModelViewer = (() => {
     };
   }
 
-  return { open };
+  return { open, featureEdges, fromOcct };
 })();

@@ -170,7 +170,7 @@
 <script src="../assets/js/api.js?v=20261021a"></script>
 <script src="../assets/js/viewer.js?v=20261110a"></script>
 <script src="../assets/js/pdf-viewer.js?v=20261112a"></script>
-<script src="../assets/js/model-viewer.js?v=20261110a"></script>
+<script src="../assets/js/model-viewer.js?v=20261202a"></script>
 <script>
 'use strict';
 
@@ -482,7 +482,7 @@ async function _open3D(file, content, loading, toolbar, ext) {
       loading.querySelector('span').textContent = 'STEPファイルを解析中...（初回は時間がかかる場合があります）';
       const occt = await occtimportjs();
       const result = occt.ReadStepFile(new Uint8Array(buffer), null);
-      geometry = Viewer._occtToGeometry ? Viewer._occtToGeometry(THREE, result) : _occtToGeometryLocal(THREE, result);
+      geometry = SolidModelViewer.fromOcct(THREE, result);   // 元の CAD の面番号も残す（面の境目だけに線を引くため）
     }
 
     /* 見た目（グレーの立体＋角の線・平行投影・座標軸・視点の切り替え）は model-viewer.js にまとめてある */
@@ -529,24 +529,6 @@ function _decodeDxfBuf(buf) {
   return new TextDecoder('utf-8').decode(buf);
 }
 
-function _occtToGeometryLocal(THREE, result) {
-  const positions = [], normals = [], indices = [];
-  let offset = 0;
-  for (const m of (result.meshes || [])) {
-    const pos = m.attributes?.position?.array || [];
-    const nor = m.attributes?.normal?.array   || [];
-    const idx = m.index?.array || [];
-    for (const v of pos) positions.push(v);
-    for (const n of nor) normals.push(n);
-    for (const i of idx) indices.push(i + offset);
-    offset += pos.length / 3;
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  if (normals.length)  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  if (indices.length)  geo.setIndex(indices);
-  return geo;
-}
 </script>
 </body>
 </html>
