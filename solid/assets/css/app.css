@@ -1943,6 +1943,16 @@ body.has-bulk-bar .toast-container { bottom: 100px; }
 .file-type-dxf  { color: var(--blue); }
 .file-type-pdf  { color: var(--danger); }
 .file-type-3d   { color: var(--accent); }
+
+/* ファイル一覧のサムネイル（PDF / STL / STEP、file-thumbs.js）。画像が無い間はアイコンを出す */
+.file-thumb-slot { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.file-thumb-slot.has-thumb {
+  width: 52px; height: 52px; border-radius: 6px; overflow: hidden; cursor: pointer;
+  border: 1px solid var(--border); background: #f4f6fa;
+}
+.file-thumb-slot.has-thumb .file-thumb-icon { display: none; }
+.file-thumb-img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.file-thumb-slot.has-thumb:hover { border-color: var(--blue); }
 .file-type-ref  { color: var(--muted); }
 
 /* ユーティリティ */

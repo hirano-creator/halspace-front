@@ -420,6 +420,13 @@ async function uploadBatchDirect(projectId, batch, offset, { resolveType, tracke
   }
 
   const { files } = await regRes.json();
+  // サムネイル（PDF / STL / STEP）を手元のファイルから作る。一覧画面（file-thumbs.js）があるときだけ
+  if (window.FileThumbs && Array.isArray(files)) {
+    files.forEach((rec, k) => {
+      const item = batch[okIdx[k]];
+      if (item && item.file.name === rec.file_name) FileThumbs.fromLocal(rec, item.file);
+    });
+  }
   return { uploaded: files ?? [], errors };
 }
 
