@@ -54,8 +54,14 @@ async function loadProject() {
   project  = data.project;
   comments = project.comments ?? [];
   renderAll();
+  // What'sNo へ送る（使える人だけボタンが出る）。物件が読めてから1回だけ準備する
+  if (typeof initWnSend === 'function' && !wnSendStarted) {
+    wnSendStarted = true;
+    initWnSend();
+  }
   return true;
 }
+let wnSendStarted = false;
 
 function renderLoadError(message) {
   const body = document.querySelector('.page-body');
@@ -325,10 +331,13 @@ function renderFiles() {
     modelArea.innerHTML = '';
     document.getElementById('modelFileSummary').style.display = 'none';
     document.getElementById('modelFileGuide').style.display = 'none';
+    if (typeof renderWnSendBand === 'function') renderWnSendBand(false);
   } else {
     lockedMsg.style.display = 'none';
     renderModelGuide(visibleModelFiles, opts, modelFiles);
     renderModelSummary(visibleModelFiles, shownModelFiles, selectable);
+    // What'sNo の送り先の帯（「まとめて選ぶ」はチェックボックスが出ているときだけ意味がある）
+    if (typeof renderWnSendBand === 'function') renderWnSendBand(selectable && visibleModelFiles.length > 0);
     renderFileSection(modelArea, shownModelFiles, {
       canDelete: isInternalAdmin(user) || isModeler(user),
       showAdminBtns: opts.showAdminBtns,
@@ -1073,6 +1082,7 @@ function renderFileSection(area, files, opts = {}) {
       </div>
       <div class="file-item-actions">
         ${badge}
+        ${typeof wnSendRowBtn === 'function' ? wnSendRowBtn(f) : ''}
         ${canPreview ? `<button class="file-preview-btn" data-file-id="${f.id}" title="プレビュー">
           <i class="fa-solid fa-eye"></i>
         </button>` : ''}
@@ -1157,6 +1167,7 @@ function renderFileSection(area, files, opts = {}) {
                 title="このフォルダをzipダウンロード">
           <i class="fa-solid fa-file-zipper"></i>
         </button>
+        ${typeof wnSendFolderBtn === 'function' ? wnSendFolderBtn(ids) : ''}
         ${canUploadToFolder ? `
         <button class="btn btn-ghost btn-sm folder-add-btn" data-folder-idx="${idx}"
                 title="このフォルダにファイルを追加">
@@ -1451,7 +1462,8 @@ function renderBulkBar() {
     </button>` : ''}
     <button type="button" class="btn btn-sm ${keys.length ? 'btn-outline' : 'btn-primary'} bulk-zip-btn">
       <i class="fa-solid fa-file-zipper"></i> zipでダウンロード
-    </button>`;
+    </button>
+    ${typeof wnSendBulkBtnHtml === 'function' ? wnSendBulkBtnHtml(files.length) : ''}`;
 
   // 削除は取り消せない操作のため、他の一括操作とは離して右端に置く
   if (canDelete) {

@@ -232,6 +232,8 @@
             <!-- 「次に何をすべきか」の案内（ロール×状況で1行だけ表示） -->
             <div id="modelFileGuide" class="file-guide-row" style="display:none;"></div>
             <!-- 状態別の件数サマリー（クリックで絞り込み）＋表示中を全選択 -->
+            <!-- What'sNo へ送る：送り先の帯とまとめて選ぶ（wn-send.js。使える人だけ表示） -->
+            <div id="wnSendBand" style="display:none;"></div>
             <div id="modelFileSummary" class="file-status-summary" style="display:none;"></div>
             <div id="modelFileArea"></div>
             <!-- ドラッグ中だけ出すオーバーレイ（アップロード権限があるときのみ。bindModelDropZone） -->
@@ -490,6 +492,7 @@
 <script src="../assets/js/wn-picker.js"></script>
 <script src="../assets/js/viewer.js"></script>
 <script src="../assets/js/chat-reply.js?v=20261021c"></script>
-<script src="../assets/js/pages/project-detail.js?v=20261021d"></script>
+<script src="../assets/js/wn-send.js?v=20261201a"></script>
+<script src="../assets/js/pages/project-detail.js?v=20261201a"></script>
 </body>
 </html>
