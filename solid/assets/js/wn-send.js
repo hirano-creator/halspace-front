@@ -11,6 +11,15 @@ const WN_SEND_CHUNK = 5;
 const WN_SEND_HANDOFF_EXTS = ['pdf', 'stl', 'step', 'stp'];
 const WN_APP = '../../whatsno/app/';
 
+/* 3D PDF（PRC/U3D）は What'sNo でも開けないので「PDF・STL・STEP だけ」では選ばない。
+   サムネイル作成で 3D と分かったもの（thumb_url='none'。壊れた PDF も同じ印）と、
+   まだサムネイルが無いときのために名前が「-3D.PDF」「_3D.pdf」などで終わるもの */
+function wnIs3dPdf(f) {
+  const name = String(f.file_name || '');
+  if (!/\.pdf$/i.test(name)) return false;
+  return f.thumb_url === 'none' || /[-_\s.]3D\.pdf$/i.test(name);
+}
+
 const wnSend = {
   ready: false,
   available: false,
@@ -435,7 +444,7 @@ document.addEventListener('click', e => {
     const shownIds = (all?.dataset.fileIds || '').split(',').filter(Boolean).map(Number);
     const files = (project?.files || []).filter(f => shownIds.includes(f.id));
     const targets = pick.dataset.wnPick === 'handoff'
-      ? files.filter(f => WN_SEND_HANDOFF_EXTS.includes(String(f.file_name).split('.').pop().toLowerCase()))
+      ? files.filter(f => WN_SEND_HANDOFF_EXTS.includes(String(f.file_name).split('.').pop().toLowerCase()) && !wnIs3dPdf(f))
       : files.filter(f => !wnSend.sent.has(f.id));
     selectedFileIds.clear();
     targets.forEach(f => selectedFileIds.add(f.id));
