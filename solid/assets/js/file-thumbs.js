@@ -14,13 +14,15 @@ const FileThumbs = (() => {
   const MAX_BYTES = 30 * 1024 * 1024;
   const OUT = 160;                       // 保存する画像の一辺(px)。表示は 68px なので高解像度画面でも足りる
   /* 作り方の版。描き方を変えたら上げる（API は版が上がったときだけ上書きを受け付ける）。
-     3D: 2 = 灰色の立体＋輪郭線（CAD のシェーディング表示）。1 は青一色だった */
-  const VER = { pdf: 1, stl: 2, stp: 2, step: 2 };
+     3D: 3 = 三角形の分割線を出さない角の線（model-viewer.js と共通）。2 = 灰色の立体＋輪郭線。1 は青一色だった */
+  const VER = { pdf: 1, stl: 3, stp: 3, step: 3 };
   const BG = '#f4f6fa';
   const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
   const PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
   const THREE_BASE = 'https://cdn.jsdelivr.net/npm/three@0.128.0/';
   const OCCT = 'https://cdn.jsdelivr.net/npm/occt-import-js@0.0.21/dist/occt-import-js.js';
+  /* 角の線の作り方は3D表示画面と共通（このファイルと同じ場所の model-viewer.js） */
+  const MODEL_VIEWER = new URL('model-viewer.js?v=20261202a', document.currentScript?.src || location.href).href;
 
   const canGenerate = window.matchMedia('(pointer: fine)').matches;
   const urlCache = new Map();            // id → { url, at }  再描画のたびに署名 URL が変わって読み直すのを防ぐ
@@ -211,6 +213,7 @@ const FileThumbs = (() => {
   async function render3d(ext, buf) {
     if (!window.THREE) await loadScript(THREE_BASE + 'build/three.min.js');
     const THREE = window.THREE;
+    if (typeof SolidModelViewer === 'undefined') await loadScript(MODEL_VIEWER);
     let geometry;
     if (ext === 'stl') {
       if (!THREE.STLLoader) await loadScript(THREE_BASE + 'examples/js/loaders/STLLoader.js');
@@ -221,7 +224,7 @@ const FileThumbs = (() => {
       const occt = await occtPromise;
       const result = occt.ReadStepFile(new Uint8Array(buf), null);
       if (!result?.success && !(result?.meshes || []).length) throw new Error('STEPを読めませんでした');
-      geometry = occtToGeometry(THREE, result);
+      geometry = SolidModelViewer.fromOcct(THREE, result);
     }
     if (!geometry.attributes.position || !geometry.attributes.position.count) throw new Error('形状がありません');
 
@@ -243,7 +246,7 @@ const FileThumbs = (() => {
     });
     const mesh = new THREE.Mesh(geometry, mat);
     scene.add(mesh);
-    const edgeGeo = new THREE.EdgesGeometry(geometry, 30);
+    const edgeGeo = SolidModelViewer.featureEdges(THREE, geometry);
     const edgeMat = new THREE.LineBasicMaterial({ color: 0x2d3139 });
     scene.add(new THREE.LineSegments(edgeGeo, edgeMat));
 
@@ -270,25 +273,6 @@ const FileThumbs = (() => {
     edgeGeo.dispose();
     edgeMat.dispose();
     return toJpeg(shrinkTo(c));
-  }
-
-  function occtToGeometry(THREE, result) {
-    const positions = [], normals = [], indices = [];
-    let offset = 0;
-    for (const m of (result.meshes || [])) {
-      const pos = m.attributes?.position?.array || [];
-      const nor = m.attributes?.normal?.array || [];
-      const idx = m.index?.array || [];
-      for (const v of pos) positions.push(v);
-      for (const n of nor) normals.push(n);
-      for (const i of idx) indices.push(i + offset);
-      offset += pos.length / 3;
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    if (normals.length === positions.length) geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-    if (indices.length) geo.setIndex(indices);
-    return geo;
   }
 
   /* ── 一覧を描いたあとに呼ぶ: まだ無いものを、画面に入ったときに作る ── */
