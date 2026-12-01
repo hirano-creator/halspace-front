@@ -189,7 +189,9 @@ function wnOpenSentPop(btn, file) {
       <button type="button" class="btn btn-outline btn-sm" data-wn-pop="resend">もう一度送る</button>
       <button type="button" class="btn btn-sm wn-btn-primary" data-wn-pop="open">What'sNoで開く</button>
     </div>
-    <div class="wn-pop-note">もう一度送ると What'sNo では同じファイルの新しいバージョンになります</div>`;
+    <div class="wn-pop-note">もう一度送ると What'sNo では同じファイルの新しいバージョンになります</div>
+    ${wnCanClearMark() ? `<button type="button" class="wn-pop-clear" data-wn-pop="clear">
+      <i class="fa-solid fa-eraser"></i> この印を消す<span>What'sNo のファイルは消えません</span></button>` : ''}`;
   document.body.appendChild(pop);
   const r = btn.getBoundingClientRect();
   const w = pop.offsetWidth;
@@ -201,6 +203,7 @@ function wnOpenSentPop(btn, file) {
     if (!act) return;
     wnClosePop();
     if (act === 'resend') wnSendOne(file);
+    if (act === 'clear') wnClearMarks([file]);
     if (act === 'open') {
       const wnId = wnSend.where.get(file.id);
       window.open(wnId ? wnFileUrl(wnId) : wnListUrl(null), '_blank', 'noopener');
@@ -208,6 +211,38 @@ function wnOpenSentPop(btn, file) {
   });
 }
 function wnClosePop() { document.querySelectorAll('.wn-pop').forEach(p => p.remove()); }
+
+/* 緑の印（送信済み）を消せるのはスーパー管理者だけ。API 側でも同じ判定で止める */
+function wnCanClearMark() {
+  return typeof isSuperAdmin === 'function' && isSuperAdmin(user);
+}
+
+/* 印を消す（What'sNo のファイルは残る。送り直すとまた付く） */
+async function wnClearMarks(files) {
+  const targets = files.filter(f => wnSend.sent.has(f.id));
+  if (!targets.length || !wnCanClearMark()) return;
+  if (targets.length > 1 && !confirm(`${targets.length}件の「What'sNoに保存済み」の印を消します。\nWhat'sNo のファイルは消えません。`)) return;
+  let ok = 0, ng = 0;
+  for (const f of targets) {
+    try {
+      await api.delete(`/projects/${projId}/files/${f.id}/wn-sent`);
+      wnSend.sent.delete(f.id);
+      wnSend.where.delete(f.id);
+      ok++;
+    } catch (e) { ng++; }
+  }
+  wnRefreshButtons();
+  if (ok) showToast(`${ok}件の印を消しました`, 'success');
+  if (ng) showToast(`${ng}件は印を消せませんでした`, 'danger');
+}
+
+function wnClearBulkBtnHtml(files) {
+  if (!wnSend.available || !wnCanClearMark()) return '';
+  const n = files.filter(f => wnSend.sent.has(f.id)).length;
+  if (!n) return '';
+  return `<button type="button" class="btn btn-sm btn-outline wn-clear-bulk-btn">
+    <i class="fa-solid fa-eraser"></i> 保存済みの印を消す ${n}件</button>`;
+}
 
 function wnMarkSent(s) {
   const id = Number(s.file_id);
@@ -382,6 +417,10 @@ document.addEventListener('click', e => {
     openWnSendBulk((project?.files || []).filter(f => ids.includes(f.id)));
     return;
   }
+  if (e.target.closest('.wn-clear-bulk-btn')) {
+    wnClearMarks(selectedFilesList());
+    return;
+  }
   if (e.target.closest('.wn-send-bulk-btn')) {
     openWnSendBulk(selectedFilesList());
     return;
@@ -464,6 +503,8 @@ function wnInjectStyle() {
   .wn-pop-actions{display:flex;gap:6px;margin-top:10px;}
   .wn-pop-actions .btn{flex:1;justify-content:center;}
   .wn-pop-note{font-size:11px;color:var(--muted);margin-top:6px;}
+  .wn-pop-clear{display:block;width:100%;text-align:left;margin-top:10px;padding:8px 4px 0;border:none;border-top:1px solid var(--border);background:none;color:#c0392b;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;}
+  .wn-pop-clear span{display:block;font-size:10.5px;font-weight:500;color:var(--muted);margin:2px 0 0 18px;}
   .wn-toast a{color:#fff;font-weight:700;text-decoration:underline;margin-left:10px;white-space:nowrap;}
   @media (max-width:768px){ .wn-send-modal{padding:16px;} .wn-band-change{margin-left:0;} }`;
   document.head.appendChild(s);

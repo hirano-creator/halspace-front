@@ -1463,7 +1463,8 @@ function renderBulkBar() {
     <button type="button" class="btn btn-sm ${keys.length ? 'btn-outline' : 'btn-primary'} bulk-zip-btn">
       <i class="fa-solid fa-file-zipper"></i> zipでダウンロード
     </button>
-    ${typeof wnSendBulkBtnHtml === 'function' ? wnSendBulkBtnHtml(files.length) : ''}`;
+    ${typeof wnSendBulkBtnHtml === 'function' ? wnSendBulkBtnHtml(files.length) : ''}
+    ${typeof wnClearBulkBtnHtml === 'function' ? wnClearBulkBtnHtml(files) : ''}`;
 
   // 削除は取り消せない操作のため、他の一括操作とは離して右端に置く
   if (canDelete) {
