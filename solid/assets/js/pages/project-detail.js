@@ -1986,7 +1986,8 @@ function renderModelGuide(visible, opts, allModelFiles) {
   let text = '', cls = '';
   if (opts.showAdminBtns) {
     if (c.submitted)      { text = `検査依頼中のファイルが${c.submitted}件あります。ファイルを選んで「検査OK」または「修正依頼」を実行してください。`; cls = 'guide-action'; }
-    else if (c.ok)        { text = `検査OKが${c.ok}件あります。「納品」すると発注者に公開されます。`; cls = 'guide-action'; }
+    // 件数はファイル数ではなくフォルダ数（サマリー行の「全N件」と同じ数え方。単発ファイルは1件）
+    else if (c.ok)        { text = `検査OKのフォルダが${countTopLevelFolders(visible.filter(f => (f.review_status || 'pending') === 'ok'))}件あります。「納品」すると発注者に公開されます。`; cls = 'guide-action'; }
     else if (c.revision)  { text = `修正依頼中が${c.revision}件あります。モデラーの再提出をお待ちください。`; cls = 'guide-wait'; }
     else if (modelerWorking) { text = 'モデラーが作業中です。検査依頼が届くとここに表示されます。'; cls = 'guide-wait'; }
     else if (project.status === 'rework') { text = '手直し中です。モデラーの修正データの検査依頼が届くとここに表示されます。'; cls = 'guide-wait'; }
