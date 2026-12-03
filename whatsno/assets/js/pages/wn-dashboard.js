@@ -5318,6 +5318,156 @@ function initMergeSelect() {
     // 選択順を保持したままカンマ区切りで渡す（比較と違い種別混在・3件以上もOK）
     location.href = `align.html?ids=${selectedIds.map(encodeURIComponent).join(',')}`;
   });
+
+  document.getElementById('printSelBtn')?.addEventListener('click', printSelectedFiles);
+}
+
+/* ────────────────────────────────
+   選択ファイルの一括印刷
+
+   PDF・画像をブラウザ内（pdf-lib）で1つのPDFにまとめ、印刷ダイアログを1回だけ開く。
+   サーバーには何も保存しない。Office・CAD・動画などは対象外として飛ばす。
+   ──────────────────────────────── */
+let printBusy = false;
+let printFrame = null;   // 前回の印刷用 iframe（印刷中に消すと中断されるので次の印刷時に片付ける）
+
+const WN_PRINT_IMG_EXTS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic', 'heif', 'avif'];
+
+function wnPrintKind(f) {
+  if (wnIsPdf(f)) return 'pdf';
+  const ext = (f.file_name || '').split('.').pop().toLowerCase();
+  if (WN_PRINT_IMG_EXTS.includes(ext) || /^image\/(?!svg)/.test(f.mime_type || '')) return 'image';
+  return null;
+}
+
+/* 画像を JPEG に描き直す。Canvas を通すと EXIF の向き（iPhone の縦写真）が反映され、
+   巨大な写真も印刷に十分な大きさまで縮めてメモリを抑えられる */
+async function wnPrintImageToJpeg(buf) {
+  const blob = new Blob([buf]);
+  const url  = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const im = new Image();
+      im.onload  = () => resolve(im);
+      im.onerror = () => reject(new Error('この形式の画像はブラウザで開けません'));
+      im.src = url;
+    });
+    const MAX = 3000;
+    const scale = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * scale));
+    const h = Math.max(1, Math.round(img.naturalHeight * scale));
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#fff';            // 透過PNGの背景を白に
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+    const jpg = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92));
+    cv.width = cv.height = 0;
+    if (!jpg) throw new Error('画像の変換に失敗しました');
+    return { bytes: await jpg.arrayBuffer(), w, h };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function printSelectedFiles() {
+  if (printBusy) return;
+  const sel = selectedIds.map(id => allFiles.find(f => String(f.id) === String(id))).filter(Boolean);
+  const targets = sel.filter(f => wnPrintKind(f));
+  if (!targets.length) {
+    wnShowToast('印刷できるのはPDFと画像です', 'info');
+    return;
+  }
+  if (typeof PDFLib === 'undefined') {
+    wnShowToast('印刷の部品を読み込めませんでした。再読み込みしてください', 'danger');
+    return;
+  }
+
+  // スマホ・タブレットは見えない iframe からの印刷が効かない（iOS は1ページ目だけ等）ので、
+  // まとめたPDFを別タブで開き、そこから印刷してもらう。ポップアップ扱いにならないよう、
+  // タブはクリック直後（await の前）に開いておく。
+  const touch = window.matchMedia?.('(pointer: coarse)').matches;
+  const win = touch ? window.open('', '_blank') : null;
+  if (win) win.document.write('<p style="font:16px sans-serif;padding:24px;">印刷の準備をしています…</p>');
+
+  const btn = document.getElementById('printSelBtn');
+  const lbl = document.getElementById('printSelLabel');
+  printBusy = true;
+  if (btn) btn.disabled = true;
+
+  const A4 = [595.28, 841.89];
+  const MARGIN = 28;   // 約10mm
+  const skipped = [];
+  try {
+    const out = await PDFLib.PDFDocument.create();
+
+    // 直列処理（メモリ消費とAPI保護のため並列にしない）
+    for (let i = 0; i < targets.length; i++) {
+      const f = targets[i];
+      if (lbl) lbl.textContent = `準備中 ${i + 1}/${targets.length}`;
+      const buf = await wnFetchFileBuffer(f.id);
+      if (!buf) { skipped.push(f.file_name); continue; }
+      try {
+        if (wnPrintKind(f) === 'pdf') {
+          const src = await PDFLib.PDFDocument.load(buf, { ignoreEncryption: true });
+          const pages = await out.copyPages(src, src.getPageIndices());
+          pages.forEach(p => out.addPage(p));
+        } else {
+          const { bytes, w, h } = await wnPrintImageToJpeg(buf);
+          const img = await out.embedJpg(bytes);
+          // 横長の写真は横向きの用紙にして大きく印刷する
+          const [pw, ph] = w > h ? [A4[1], A4[0]] : A4;
+          const page = out.addPage([pw, ph]);
+          const s = Math.min((pw - MARGIN * 2) / w, (ph - MARGIN * 2) / h);
+          const dw = w * s, dh = h * s;
+          page.drawImage(img, { x: (pw - dw) / 2, y: (ph - dh) / 2, width: dw, height: dh });
+        }
+      } catch (e) {
+        console.error('[printSelectedFiles]', f.file_name, e);
+        skipped.push(f.file_name);
+      }
+    }
+
+    if (out.getPageCount() === 0) throw new Error('印刷できるファイルを読み込めませんでした');
+    const blob = new Blob([await out.save()], { type: 'application/pdf' });
+    const url  = URL.createObjectURL(blob);
+
+    if (win) {
+      win.location.href = url;
+      setTimeout(() => URL.revokeObjectURL(url), 10 * 60_000);
+    } else {
+      if (printFrame) { URL.revokeObjectURL(printFrame.dataset.url); printFrame.remove(); }
+      const iframe = document.createElement('iframe');
+      iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+      iframe.dataset.url = url;
+      iframe.src = url;
+      document.body.appendChild(iframe);
+      printFrame = iframe;
+      await new Promise(r => { iframe.onload = r; });
+      try {
+        iframe.contentWindow.focus();
+        iframe.contentWindow.print();
+      } catch (e) {
+        console.error('[printSelectedFiles] print', e);
+        window.open(url, '_blank');   // 印刷ダイアログが開けない環境ではPDFを開いてそこから印刷
+      }
+    }
+
+    const notPrintable = sel.length - targets.length;
+    const notes = [];
+    if (notPrintable) notes.push(`PDF・画像以外の${notPrintable}件は対象外`);
+    if (skipped.length) notes.push(`${skipped.length}件は読み込めず除外（${skipped.slice(0, 3).join('、')}${skipped.length > 3 ? ' ほか' : ''}）`);
+    if (notes.length) wnShowToast(notes.join('／'), 'warning');
+  } catch (err) {
+    console.error('[printSelectedFiles]', err);
+    if (win) win.close();
+    wnShowToast(err.message || '印刷の準備に失敗しました', 'danger');
+  } finally {
+    printBusy = false;
+    if (lbl) lbl.textContent = '印刷';
+    updateMergeActionBar();
+  }
 }
 
 function toggleSelectMode() {
@@ -5406,6 +5556,13 @@ function updateMergeActionBar() {
   // 並べるは種別を問わず2件以上あれば有効
   const alignBtn = document.getElementById('alignSelBtn');
   if (alignBtn) alignBtn.disabled = selectedIds.length < 2;
+  // 印刷はPDF・画像が1件でも含まれていれば有効（それ以外は飛ばして印刷する）
+  const printBtn = document.getElementById('printSelBtn');
+  if (printBtn && !printBusy) {
+    const n = sel.filter(f => wnPrintKind(f)).length;
+    printBtn.disabled = n === 0;
+    printBtn.title = n === 0 ? 'PDF・画像を選択すると印刷できます' : `PDF・画像${n}件をまとめて印刷します`;
+  }
 
   // 可視範囲の一括切替。自分が変更できるファイルだけを対象にする
   // （can_edit はサーバーが返す表示用の判定。強制は必ずサーバー側で行う）
