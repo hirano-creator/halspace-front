@@ -5320,6 +5320,7 @@ function initMergeSelect() {
   });
 
   document.getElementById('printSelBtn')?.addEventListener('click', printSelectedFiles);
+  document.getElementById('downloadSelBtn')?.addEventListener('click', downloadSelectedFiles);
 }
 
 /* ────────────────────────────────
@@ -5371,6 +5372,26 @@ async function wnPrintImageToJpeg(buf) {
   }
 }
 
+/* PDF ならそのページを全部、画像なら A4 1ページ（横長は横向き・余白約10mm）を out に足す。
+   印刷と結合で同じ仕上がりにするため共通にしている */
+async function wnAppendToPdf(out, f, buf) {
+  if (wnPrintKind(f) === 'pdf') {
+    const src = await PDFLib.PDFDocument.load(buf, { ignoreEncryption: true });
+    const pages = await out.copyPages(src, src.getPageIndices());
+    pages.forEach(p => out.addPage(p));
+    return;
+  }
+  const A4 = [595.28, 841.89];
+  const MARGIN = 28;
+  const { bytes, w, h } = await wnPrintImageToJpeg(buf);
+  const img = await out.embedJpg(bytes);
+  const [pw, ph] = w > h ? [A4[1], A4[0]] : A4;
+  const page = out.addPage([pw, ph]);
+  const s = Math.min((pw - MARGIN * 2) / w, (ph - MARGIN * 2) / h);
+  const dw = w * s, dh = h * s;
+  page.drawImage(img, { x: (pw - dw) / 2, y: (ph - dh) / 2, width: dw, height: dh });
+}
+
 async function printSelectedFiles() {
   if (printBusy) return;
   const sel = selectedIds.map(id => allFiles.find(f => String(f.id) === String(id))).filter(Boolean);
@@ -5396,8 +5417,6 @@ async function printSelectedFiles() {
   printBusy = true;
   if (btn) btn.disabled = true;
 
-  const A4 = [595.28, 841.89];
-  const MARGIN = 28;   // 約10mm
   const skipped = [];
   try {
     const out = await PDFLib.PDFDocument.create();
@@ -5409,20 +5428,7 @@ async function printSelectedFiles() {
       const buf = await wnFetchFileBuffer(f.id);
       if (!buf) { skipped.push(f.file_name); continue; }
       try {
-        if (wnPrintKind(f) === 'pdf') {
-          const src = await PDFLib.PDFDocument.load(buf, { ignoreEncryption: true });
-          const pages = await out.copyPages(src, src.getPageIndices());
-          pages.forEach(p => out.addPage(p));
-        } else {
-          const { bytes, w, h } = await wnPrintImageToJpeg(buf);
-          const img = await out.embedJpg(bytes);
-          // 横長の写真は横向きの用紙にして大きく印刷する
-          const [pw, ph] = w > h ? [A4[1], A4[0]] : A4;
-          const page = out.addPage([pw, ph]);
-          const s = Math.min((pw - MARGIN * 2) / w, (ph - MARGIN * 2) / h);
-          const dw = w * s, dh = h * s;
-          page.drawImage(img, { x: (pw - dw) / 2, y: (ph - dh) / 2, width: dw, height: dh });
-        }
+        await wnAppendToPdf(out, f, buf);
       } catch (e) {
         console.error('[printSelectedFiles]', f.file_name, e);
         skipped.push(f.file_name);
@@ -5466,6 +5472,105 @@ async function printSelectedFiles() {
   } finally {
     printBusy = false;
     if (lbl) lbl.textContent = '印刷';
+    updateMergeActionBar();
+  }
+}
+
+/* ────────────────────────────────
+   選択ファイルの一括ダウンロード
+
+   1件はそのまま、2件以上は ZIP 1つにまとめる（ブラウザの「複数ファイルのダウンロード」
+   確認を出さないため）。ZIP はブラウザのメモリ上で作るので、合計が大きいときは
+   1件ずつのダウンロードに切り替える。
+   ──────────────────────────────── */
+let downloadBusy = false;
+const WN_ZIP_MAX_BYTES = 500 * 1024 * 1024;
+
+function wnZipName() {
+  const d = new Date();
+  const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  return `WhatsNo_${ymd}_${selectedIds.length}件.zip`;
+}
+
+/* ZIP 内で同じ名前が重ならないよう「名前 (2).拡張子」にする */
+function wnUniqueZipEntry(name, used) {
+  const safe = (name || 'file').replace(/[\/:*?"<>|]/g, '_');
+  if (!used.has(safe)) { used.add(safe); return safe; }
+  const dot = safe.lastIndexOf('.');
+  const base = dot > 0 ? safe.slice(0, dot) : safe;
+  const ext  = dot > 0 ? safe.slice(dot) : '';
+  for (let n = 2; ; n++) {
+    const cand = `${base} (${n})${ext}`;
+    if (!used.has(cand)) { used.add(cand); return cand; }
+  }
+}
+
+function wnSaveBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+async function downloadSelectedFiles() {
+  if (downloadBusy) return;
+  const sel = selectedIds.map(id => allFiles.find(f => String(f.id) === String(id))).filter(Boolean);
+  if (!sel.length) return;
+
+  if (sel.length === 1) { wnDownload(sel[0].id); return; }
+
+  const total = sel.reduce((s, f) => s + (Number(f.size) || 0), 0);
+  if (total > WN_ZIP_MAX_BYTES || typeof JSZip === 'undefined') {
+    // 大きすぎる（または ZIP の部品が無い）ときは1件ずつ。ブラウザが一度だけ許可を求めることがある
+    wnShowToast(`${sel.length}件を1件ずつダウンロードします（合計が大きいためZIPにしません）。ブラウザに許可を求められたら「許可」を選んでください`, 'info');
+    // 新しいタブで開く wnDownload は時間差だとポップアップとして止められるので、見えない iframe で落とす
+    const token = sessionStorage.getItem('space_token');
+    sel.forEach((f, i) => setTimeout(() => {
+      const fr = document.createElement('iframe');
+      fr.style.display = 'none';
+      fr.src = WN_API_BASE + `/wn/files/${f.id}/download` + (token ? `?token=${encodeURIComponent(token)}` : '');
+      document.body.appendChild(fr);
+      setTimeout(() => fr.remove(), 5 * 60_000);
+    }, i * 800));
+    return;
+  }
+
+  const btn = document.getElementById('downloadSelBtn');
+  const lbl = document.getElementById('downloadSelLabel');
+  downloadBusy = true;
+  if (btn) btn.disabled = true;
+  const failed = [];
+  try {
+    const zip = new JSZip();
+    const used = new Set();
+    // 直列処理（メモリ消費とAPI保護のため並列にしない）
+    for (let i = 0; i < sel.length; i++) {
+      const f = sel[i];
+      if (lbl) lbl.textContent = `準備中 ${i + 1}/${sel.length}`;
+      const buf = await wnFetchFileBuffer(f.id);
+      if (!buf) { failed.push(f.file_name); continue; }
+      zip.file(wnUniqueZipEntry(f.file_name, used), buf, { binary: true });
+    }
+    if (failed.length === sel.length) throw new Error('ファイルを取得できませんでした。通信環境を確認して再試行してください');
+    if (lbl) lbl.textContent = 'ZIP作成中';
+    // 画像・PDF・CAD はほぼ縮まないので圧縮しない（速さ優先）
+    const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
+    wnSaveBlob(blob, wnZipName());
+    if (failed.length) {
+      wnShowToast(`${failed.length}件は取得できずZIPに入っていません（${failed.slice(0, 3).join('、')}${failed.length > 3 ? ' ほか' : ''}）`, 'warning');
+    } else {
+      wnShowToast(`${sel.length}件をZIPでダウンロードしました`, 'success');
+    }
+  } catch (err) {
+    console.error('[downloadSelectedFiles]', err);
+    wnShowToast(err.message || 'ダウンロードに失敗しました', 'danger');
+  } finally {
+    downloadBusy = false;
+    if (lbl) lbl.textContent = 'ダウンロード';
     updateMergeActionBar();
   }
 }
@@ -5530,15 +5635,18 @@ function updateMergeActionBar() {
   const btn      = document.getElementById('mergeOpenBtn');
   const lbl      = document.getElementById('mergeOpenLabel');
   const emailBtn = document.getElementById('emailSelBtn');
-  // 結合は「2件以上 かつ 全てPDF」のときだけ有効
+  // 結合は PDF・画像が2件以上あるときに有効（それ以外の種別は外して結合する）
   const sel    = selectedIds.map(id => allFiles.find(f => String(f.id) === String(id))).filter(Boolean);
-  const allPdf = sel.length >= 2 && sel.every(wnIsPdf);
+  const nMerge = sel.filter(f => wnPrintKind(f)).length;
+  const canMerge = nMerge >= 2;
   if (count) count.textContent = `${selectedIds.length}件選択中`;
   if (btn) {
-    btn.disabled = !allPdf;
-    btn.title    = allPdf ? '' : 'PDFを2つ以上選択すると結合できます';
+    btn.disabled = !canMerge;
+    btn.title    = canMerge ? 'PDF・画像を1つのPDFにまとめます' : 'PDF・画像を2つ以上選択すると結合できます';
   }
-  if (lbl)      lbl.textContent = allPdf ? `${sel.length}件を結合` : '結合';
+  if (lbl)      lbl.textContent = canMerge ? `${nMerge}件を結合` : '結合';
+  const dlBtn = document.getElementById('downloadSelBtn');
+  if (dlBtn && !downloadBusy) dlBtn.disabled = sel.length === 0;
   if (emailBtn) emailBtn.disabled = selectedIds.length === 0;
   const lineBtn = document.getElementById('lineSelBtn');
   if (lineBtn) lineBtn.disabled = selectedIds.length === 0;
@@ -5673,14 +5781,20 @@ function mergeDefaultName() {
 }
 
 function openMergeModal() {
-  if (selectedIds.length < 2) return;
-  // 防御: 非PDFが混ざっていたら結合しない（ボタン無効化の二重チェック）
+  // PDF・画像だけを結合対象にする（Excel・CAD・動画などはPDFにできないので外す）
   const sel = selectedIds.map(id => allFiles.find(f => String(f.id) === String(id))).filter(Boolean);
-  if (!sel.every(wnIsPdf)) {
-    wnShowToast('結合できるのはPDFファイルのみです', 'warning');
+  const mergeable = sel.filter(f => wnPrintKind(f));
+  if (mergeable.length < 2) {
+    wnShowToast('結合できるのはPDFと画像です。2つ以上選択してください', 'warning');
     return;
   }
-  mergeOrder = [...selectedIds];
+  mergeOrder = mergeable.map(f => String(f.id));
+  const left = sel.length - mergeable.length;
+  const note = document.getElementById('mergeSkipNote');
+  if (note) {
+    note.textContent = left ? `PDF・画像以外の${left}件は結合できないため外しています。` : '';
+    note.style.display = left ? '' : 'none';
+  }
   document.getElementById('mergeFileName').value = mergeDefaultName();
   const prog = document.getElementById('mergeProgress');
   prog.style.display = 'none';
@@ -5790,16 +5904,15 @@ async function executeMerge() {
       });
       if (!buf) throw new Error(`「${name}」の取得に失敗しました。通信環境を確認して再試行してください`);
 
-      let src;
+      const f = allFiles.find(x => String(x.id) === id) ?? { file_name: name, mime_type: 'application/pdf' };
       try {
-        src = await PDFLib.PDFDocument.load(buf, { ignoreEncryption: true });
+        await wnAppendToPdf(merged, f, buf);
       } catch (e) {
         console.error('[executeMerge] load failed', name, e);
-        throw new Error(`「${name}」を読み込めませんでした（破損または対応外のPDF）`);
+        throw new Error(wnPrintKind(f) === 'image'
+          ? `「${name}」を読み込めませんでした（この画像形式はブラウザで開けません）`
+          : `「${name}」を読み込めませんでした（破損または対応外のPDF）`);
       }
-      const pages = await merged.copyPages(src, src.getPageIndices());
-      pages.forEach(p => merged.addPage(p));
-      src = null;   // 参照を切ってGC可能に
     }
 
     setMergeProgress(72, '結合PDFを生成中…');
@@ -5831,12 +5944,12 @@ async function executeMerge() {
     mergeBusy = false;
     closeMergeModal();
     if (selectMode) toggleSelectMode();
-    wnShowToast(`${order.length}件のPDFを結合しました`, 'success');
+    wnShowToast(`${order.length}件を1つのPDFに結合しました`, 'success');
 
     await loadFiles();
   } catch (err) {
     console.error('[executeMerge]', err);
-    wnShowToast(err.message || 'PDFの結合に失敗しました', 'danger');
+    wnShowToast(err.message || '結合に失敗しました', 'danger');
     setMergeModalBusy(false);   // モーダルは開いたまま＝設定を保持してリトライ可能
     document.getElementById('mergeProgressText').textContent = '';
   }
