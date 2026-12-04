@@ -17,6 +17,10 @@ let pdfGridSelectMode = false;
 let pdfGridSelectedPages = new Set();  // 1-indexed ページ番号
 let pdfGridCellRefs = new Map();       // n -> { box, chk } （全選択トグル用）
 
+/* ── グリッド：長押しドラッグでページの並べ替え ── */
+let pdfGridOrder = null;        // 表示順（元のページ番号の配列）。null = 元の順
+let pdfGridDragEndAt = 0;       // 直後の click を無視するための時刻
+
 let _activePdfRenderTask = null;  // 現在実行中のPDFレンダリングタスク（タイムアウト制御用）
 let _pdfLoadGeneration   = 0;     // loadPdfPreview の呼び出し世代番号（古い呼び出しを無効化）
 
@@ -832,6 +836,7 @@ async function setPdfViewMode(mode) {
     single.style.display = 'none';
     if (nav) nav.style.display = 'none';
     document.getElementById('pdfGridContainer').style.display = 'block';
+    updatePdfReorderBar();
     if (toggle) {
       toggle.innerHTML = '<i class="fa-regular fa-square"></i>';
       toggle.title = '単ページ表示に戻る';
@@ -839,6 +844,7 @@ async function setPdfViewMode(mode) {
   } else {
     const grid = document.getElementById('pdfGridContainer');
     if (grid) grid.style.display = 'none';
+    document.getElementById('pdfReorderBar')?.remove();
     single.style.display = 'flex';
     if (nav) nav.style.display = 'flex';
     if (toggle) {
@@ -878,6 +884,7 @@ async function togglePdfGridSelectMode() {
   if (grid) grid.style.display = 'block';
   updateGridSelectToggleBtn();
   updateGridSelectToolbar();
+  updatePdfReorderBar();
 }
 
 /* 全ページをグリッド描画（ページ数が少ない場合は高さフィットの大表示） */
@@ -921,18 +928,19 @@ async function renderPdfGrid() {
       `gap:12px;height:100%;padding:12px;box-sizing:border-box;align-items:center;"></div>`;
     const inner = grid.querySelector('#pdfGridInner');
 
-    for (let n = 1; n <= total; n++) {
+    for (const n of getPdfGridOrder()) {
       /* セル自体は透明・サイズなし — ページコンテンツにぴったり合う wrap div に白背景を乗せる */
       const cell = document.createElement('div');
-      cell.style.cssText = 'cursor:pointer;display:flex;align-items:center;justify-content:center;';
+      cell.style.cssText = 'cursor:pointer;display:flex;align-items:center;justify-content:center;' + PDF_GRID_CELL_NOSELECT;
+      cell.dataset.page = n;
       const wrap = document.createElement('div');
       wrap.style.cssText =
         'position:relative;line-height:0;background:#fff;border-radius:4px;' +
         'overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,.45);transition:outline .1s;';
       wrap.innerHTML =
         `<canvas style="display:block;max-width:${maxW}px;max-height:${maxH}px;width:auto;height:auto;"></canvas>` +
-        `<span style="position:absolute;bottom:6px;right:8px;background:rgba(0,0,0,.6);` +
-        `color:#fff;font-size:11px;border-radius:10px;padding:2px 8px;">p.${n}</span>`;
+        `<span class="pdf-grid-pno" style="position:absolute;bottom:6px;right:8px;background:rgba(0,0,0,.6);` +
+        `color:#fff;font-size:11px;border-radius:10px;padding:2px 8px;line-height:1.4;">p.${n}</span>`;
       cell.appendChild(wrap);
       const chk = createGridSelectCheckbox(n);
       wrap.appendChild(chk);
@@ -943,6 +951,7 @@ async function renderPdfGrid() {
       cell.addEventListener('mouseleave', () =>
         wrap.style.outline = pdfGridSelectedPages.has(n) ? '3px solid #1976d2' : 'none');
       cell.addEventListener('click', async () => {
+        if (Date.now() - pdfGridDragEndAt < 400) return;  /* 長押しドラッグの直後 */
         if (pdfGridSelectMode) {
           setGridPageSelected(n, !pdfGridSelectedPages.has(n));
           return;
@@ -982,14 +991,15 @@ async function renderPdfGrid() {
       `<div id="pdfGridInner" style="display:grid;grid-template-columns:${colTemplate};gap:12px;"></div>`;
     const inner = grid.querySelector('#pdfGridInner');
 
-    for (let n = 1; n <= total; n++) {
+    for (const n of getPdfGridOrder()) {
       const cell = document.createElement('div');
+      cell.dataset.page = n;
       cell.style.cssText =
         'position:relative;cursor:pointer;background:#fff;border-radius:4px;' +
-        'overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.4);transition:outline .1s;';
+        'overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.4);transition:outline .1s;' + PDF_GRID_CELL_NOSELECT;
       cell.innerHTML =
         '<canvas style="display:block;width:100%;height:auto;"></canvas>' +
-        `<span style="position:absolute;bottom:6px;right:8px;background:rgba(0,0,0,.6);` +
+        `<span class="pdf-grid-pno" style="position:absolute;bottom:6px;right:8px;background:rgba(0,0,0,.6);` +
         `color:#fff;font-size:11px;border-radius:10px;padding:2px 8px;">p.${n}</span>`;
       const chk = createGridSelectCheckbox(n);
       cell.appendChild(chk);
@@ -1000,6 +1010,7 @@ async function renderPdfGrid() {
       cell.addEventListener('mouseleave', () =>
         cell.style.outline = pdfGridSelectedPages.has(n) ? '3px solid #1976d2' : 'none');
       cell.addEventListener('click', async () => {
+        if (Date.now() - pdfGridDragEndAt < 400) return;  /* 長押しドラッグの直後 */
         if (pdfGridSelectMode) {
           setGridPageSelected(n, !pdfGridSelectedPages.has(n));
           return;
@@ -1025,6 +1036,210 @@ async function renderPdfGrid() {
     }
   }   /* end if(bigMode)/else */
   pdfGridRendered = true;
+  renumberPdfGridCells();
+  attachPdfGridReorder(grid);
+}
+
+/* ────────────────────────────────
+   グリッド：長押しドラッグでページを並べ替え
+   ──────────────────────────────── */
+const PDF_GRID_CELL_NOSELECT =
+  '-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;';
+const PDF_GRID_LONGPRESS_MS = 400;
+
+function getPdfGridOrder() {
+  const total = pdfPreviewDoc?.numPages || 0;
+  if (!pdfGridOrder || pdfGridOrder.length !== total) {
+    pdfGridOrder = Array.from({ length: total }, (_, i) => i + 1);
+  }
+  return pdfGridOrder;
+}
+
+function isPdfGridReordered() {
+  return !!pdfGridOrder && pdfGridOrder.some((n, i) => n !== i + 1);
+}
+
+/* 並べ替えを上書き保存できるのは実PDFのみ（PowerPoint 変換表示は対象外） */
+function canReorderPdfPages() {
+  const ext = (fileData?.file_name?.split('.').pop() || '').toLowerCase();
+  return ext === 'pdf' || fileData?.mime_type === 'application/pdf';
+}
+
+/* 表示順に p.1, p.2 … を振り直す（並べ替え後も「何枚目か」が分かるように） */
+function renumberPdfGridCells() {
+  const inner = document.getElementById('pdfGridInner');
+  if (!inner) return;
+  [...inner.children].forEach((cell, i) => {
+    const lbl = cell.querySelector('.pdf-grid-pno');
+    if (!lbl) return;
+    const n = Number(cell.dataset.page);
+    lbl.textContent = n === i + 1 ? `p.${i + 1}` : `p.${i + 1}（元${n}）`;
+  });
+}
+
+/* グリッドに長押しドラッグを仕込む（グリッドを描き直すたびに呼ぶ。二重登録はしない） */
+function attachPdfGridReorder(grid) {
+  if (!canReorderPdfPages() || (pdfPreviewDoc?.numPages || 0) < 2) return;
+  if (grid._wnReorderBound) return;
+  grid._wnReorderBound = true;
+
+  let timer = null, start = null, drag = null, scrollRaf = null;
+
+  const cellAt = (x, y) => {
+    const el = document.elementFromPoint(x, y);
+    const cell = el?.closest?.('#pdfGridInner > [data-page]');
+    return cell && grid.contains(cell) ? cell : null;
+  };
+  const cancelWait = () => { clearTimeout(timer); timer = null; start = null; };
+
+  const begin = (cell, e) => {
+    const r = cell.getBoundingClientRect();
+    const src = cell.querySelector('canvas');
+    /* 指に付いてくる見た目だけのコピー（canvas の中身は cloneNode で写らないので描き写す） */
+    const ghost = document.createElement('canvas');
+    ghost.width = src.width; ghost.height = src.height;
+    ghost.getContext('2d').drawImage(src, 0, 0);
+    const cr = src.getBoundingClientRect();
+    ghost.style.cssText =
+      `position:fixed;left:${cr.left}px;top:${cr.top}px;width:${cr.width}px;height:${cr.height}px;` +
+      'z-index:9999;pointer-events:none;background:#fff;border-radius:4px;opacity:.9;' +
+      'box-shadow:0 12px 32px rgba(0,0,0,.55);outline:3px solid #4FC3F7;' +
+      'transform:scale(1.04);transition:transform .12s;';
+    document.body.appendChild(ghost);
+    cell.style.opacity = '.3';
+    drag = { cell, ghost, dx: e.clientX - cr.left, dy: e.clientY - cr.top, x: e.clientX, y: e.clientY };
+    if (navigator.vibrate) { try { navigator.vibrate(15); } catch (_) {} }
+    autoScroll();
+  };
+
+  const moveTo = (x, y) => {
+    drag.x = x; drag.y = y;
+    drag.ghost.style.left = (x - drag.dx) + 'px';
+    drag.ghost.style.top  = (y - drag.dy) + 'px';
+    const target = cellAt(x, y);
+    if (!target || target === drag.cell) return;
+    const inner = target.parentNode;
+    const kids  = [...inner.children];
+    if (kids.indexOf(drag.cell) < kids.indexOf(target)) target.after(drag.cell);
+    else target.before(drag.cell);
+  };
+
+  /* 一覧の上下の端に持っていくとスクロール（多ページのとき） */
+  const autoScroll = () => {
+    if (!drag) return;
+    const r = grid.getBoundingClientRect();
+    const edge = 48;
+    let dy = 0;
+    if (drag.y < r.top + edge) dy = -12;
+    else if (drag.y > r.bottom - edge) dy = 12;
+    if (dy && grid.scrollHeight > grid.clientHeight) {
+      grid.scrollTop += dy;
+      moveTo(drag.x, drag.y);
+    }
+    scrollRaf = requestAnimationFrame(autoScroll);
+  };
+
+  const finish = () => {
+    cancelWait();
+    if (!drag) return;
+    cancelAnimationFrame(scrollRaf);
+    drag.ghost.remove();
+    drag.cell.style.opacity = '';
+    drag = null;
+    pdfGridDragEndAt = Date.now();
+    const inner = document.getElementById('pdfGridInner');
+    pdfGridOrder = [...inner.children].map(c => Number(c.dataset.page));
+    renumberPdfGridCells();
+    updatePdfReorderBar();
+  };
+
+  grid.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.target.closest('.pdf-grid-chk')) return;
+    const cell = cellAt(e.clientX, e.clientY);
+    if (!cell) return;
+    start = { x: e.clientX, y: e.clientY };
+    clearTimeout(timer);
+    timer = setTimeout(() => { timer = null; begin(cell, e); }, PDF_GRID_LONGPRESS_MS);
+  });
+  window.addEventListener('pointermove', e => {
+    if (drag) { e.preventDefault(); moveTo(e.clientX, e.clientY); return; }
+    /* 長押しが成立する前に指が動いたら、スクロールとして扱う */
+    if (timer && start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) cancelWait();
+  });
+  window.addEventListener('pointerup', finish);
+  window.addEventListener('pointercancel', finish);
+  /* ドラッグ中は画面のスクロールを止める（止めないとスマホで pointercancel になる） */
+  grid.addEventListener('touchmove', e => { if (drag) e.preventDefault(); }, { passive: false });
+  grid.addEventListener('contextmenu', e => { if (drag || timer) e.preventDefault(); });
+  grid.addEventListener('dragstart', e => e.preventDefault());
+}
+
+/* 並べ替えたときだけ出す「この順で保存／元に戻す」バー */
+function updatePdfReorderBar() {
+  let bar = document.getElementById('pdfReorderBar');
+  if (!isPdfGridReordered() || pdfViewMode !== 'grid') { bar?.remove(); return; }
+  /* 下に出す（上はツールボタンと1段目のページに重なる）。選択モードの帯が出ていればその上へ */
+  const placeBar = b => {
+    const sel = document.getElementById('pdfGridSelectBar');
+    b.style.bottom = sel ? (sel.offsetHeight + 28) + 'px' : '16px';
+  };
+  if (bar) { placeBar(bar); return; }
+  bar = document.createElement('div');
+  bar.id = 'pdfReorderBar';
+  bar.style.cssText = [
+    'position:absolute', 'left:50%', 'transform:translateX(-50%)',
+    'width:max-content', 'max-width:calc(100% - 24px)', 'box-sizing:border-box',
+    'flex-wrap:wrap', 'justify-content:center',
+    'background:rgba(0,0,0,.78)', 'backdrop-filter:blur(6px)', 'border-radius:20px',
+    'padding:6px 8px 6px 14px', 'display:flex', 'align-items:center', 'gap:6px',
+    'z-index:21', 'color:#fff', 'font-size:13px', 'box-shadow:0 4px 20px rgba(0,0,0,.4)',
+    'white-space:nowrap',
+  ].join(';');
+  const b = 'border:none;cursor:pointer;font-size:13px;padding:6px 12px;border-radius:14px;';
+  const narrow = (document.getElementById('previewArea')?.clientWidth || 999) < 480;
+  bar.innerHTML =
+    `<span><i class="fa-solid fa-arrows-up-down-left-right"></i> ${narrow ? '順番を変更' : 'ページの順番を変えました'}</span>` +
+    `<button id="pdfReorderSave" style="${b}background:#FFD54F;color:#222;font-weight:600;">` +
+    '<i class="fa-solid fa-floppy-disk"></i> この順で保存</button>' +
+    `<button id="pdfReorderReset" style="${b}background:none;color:#fff;">元に戻す</button>`;
+  document.getElementById('previewArea').appendChild(bar);
+  bar.querySelector('#pdfReorderSave').addEventListener('click', () => savePdfPageOrder());
+  bar.querySelector('#pdfReorderReset').addEventListener('click', async () => {
+    pdfGridOrder = null;
+    pdfGridRendered = false;
+    await renderPdfGrid();
+    document.getElementById('pdfGridContainer').style.display = 'block';
+    updatePdfReorderBar();
+  });
+  placeBar(bar);
+}
+
+/* 表示中の並び順で元PDFを組み直して上書き保存 */
+async function savePdfPageOrder() {
+  if (!isPdfGridReordered()) return;
+  if (typeof PDFLib === 'undefined') { wnShowToast('pdf-libが読み込まれていません', 'danger'); return; }
+  if (!confirm('今の並び順で元PDFに上書き保存します。よろしいですか？')) return;
+  try {
+    await _withGridBtnBusy('pdfReorderSave', async () => {
+      const buffer = await fetchFileBuffer();
+      const srcDoc = await PDFLib.PDFDocument.load(buffer, { ignoreEncryption: true });
+      if (srcDoc.getPageCount() !== pdfGridOrder.length) throw new Error('ページ数が変わっています。再読み込みしてください');
+      const newDoc = await PDFLib.PDFDocument.create();
+      const copied = await newDoc.copyPages(srcDoc, pdfGridOrder.map(n => n - 1));
+      copied.forEach(p => newDoc.addPage(p));
+      const bytes = await newDoc.save();
+      const file  = new File([new Blob([bytes], { type: 'application/pdf' })], fileData.file_name, { type: 'application/pdf' });
+      const res   = await wnOverwriteFile(fileId, file);
+      if (!res?.data) throw new Error('保存に失敗しました');
+      await preGeneratePdfThumb(res.data.updated_at).catch(() => {});
+    });
+    wnShowToast('ページの順番を保存しました', 'success');
+    setTimeout(() => location.reload(), 600);
+  } catch (e) {
+    console.error('save page order error:', e);
+    wnShowToast('保存エラー: ' + e.message, 'danger');
+  }
 }
 
 /* グリッドセル用のチェックボックス（選択モード時のみ表示） */
@@ -2245,6 +2460,8 @@ async function loadPdfPreview(attempt) {
     pdfPreviewPage = 1;
     pdfViewMode    = 'single';
     pdfGridRendered = false;
+    pdfGridOrder   = null;
+    document.getElementById('pdfReorderBar')?.remove();
     pdfZoomFactor  = 1.0;
     pdfPanX        = 0;
     pdfPanY        = 0;

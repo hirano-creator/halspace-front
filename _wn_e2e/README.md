@@ -32,6 +32,7 @@ node handoff-e2e.js         # 手渡し（人に渡す・受け取り箱・渡�
 WN_TOKEN='1|xxxx' node folders-pins-e2e.js  # 一覧A案: フォルダー作成・ドラッグ移動・フォルダーごとアップロード・パンくず/戻る・ピン留め・種類チップ・スマホの長押しシートと下部ナビ
 node excel-print-unit.js     # ファイル詳細の「印刷」でExcelを印刷用HTMLにする処理（印刷範囲・非表示シート・結合セル・用紙幅に収まるか。SHOT=1でshots/excel-print.*）
 node model3d-dims-e2e.js   # 3Dモデル(STL/STEP)の寸法（2点を押して寸法・角への吸い付き・直線/X/Y/Z・メモ・保存・図面PDFを横に並べる・スマホ。サーバーはスクリプトが立てる。SHOT=1でshots/model3d-dims-*.png）
+node pdf-page-reorder-e2e.js  # PDF全ページ一覧の長押しドラッグ並べ替え（マウス/タッチ・4ページ大表示/7ページ一覧・元に戻す・この順で保存。SHOT=1でshots/reorder-*.png）
 ```
 
 ## 重要な教訓（レスポンシブ 2026-08-27）
