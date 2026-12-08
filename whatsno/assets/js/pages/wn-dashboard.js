@@ -47,12 +47,18 @@ document.addEventListener('DOMContentLoaded', async () => {
      見られるもの全体から該当タグを出す。絞ると共有された意味が消える。 */
   const _tagsParam = new URLSearchParams(location.search).get('tags');
   if (_tagsParam) {
-    selectedTags = _tagsParam.split(',').map(Number).filter(Boolean);
+    /* タグのクリック側（toggleTag）は文字列で持つので揃える。数値のままだと選択表示が付かない */
+    selectedTags = _tagsParam.split(',').map(s => s.trim()).filter(s => /^\d+$/.test(s));
     if (selectedTags.length) navView = 'all';
   }
 
   /* ?folder= で開いたときは、一覧を取る前にフォルダー状態を復元する */
   wnFoldersInitState();
+
+  /* ファイル詳細から戻ってきたときは、離れる前の絞り込み・検索・フォルダーに戻す */
+  const returnState = wnTakeReturnState();
+  if (returnState) wnApplyReturnState(returnState);
+  window.addEventListener('pagehide', wnSaveReturnState);
 
   await loadTags();
   await loadFiles();
@@ -80,11 +86,106 @@ document.addEventListener('DOMContentLoaded', async () => {
   initTagShare();
   initScrollTopButton();
   initHandoffNav();
+  if (returnState) await wnRestoreReturnScroll(returnState);
 
   /* 初期化完了の目印。E2Eが「まだリスナーが付いていない状態」で操作して
      falseネガティブを出すのを防ぐ（初期化は一覧の取得待ちで数秒かかる） */
   window.__wnDashboardReady = true;
 });
+
+/* ────────────────────────────────
+   ファイル詳細から戻ったときの状態の復元
+   ファイル詳細の「一覧」は dashboard.html へ移り直すので、何もしないと
+   タグ・検索・フォルダーがすべて外れた最初の画面に戻ってしまう。
+   一覧を離れるときに状態を sessionStorage（タブごと）へ控え、
+   「一覧」（?back=1）かブラウザの戻るで来たときだけ元に戻す。
+   ──────────────────────────────── */
+const WN_RETURN_KEY = 'wn_dash_return';
+const WN_RETURN_TTL = 12 * 60 * 60 * 1000;
+let wnLastOpenedFileId = null;
+
+function wnScrollPos() {
+  const area = document.getElementById(layoutView === 'list' ? 'listArea' : 'gridArea');
+  return Math.max(window.scrollY, area?.scrollTop || 0);
+}
+
+function wnSaveReturnState() {
+  try {
+    sessionStorage.setItem(WN_RETURN_KEY, JSON.stringify({
+      tags:   selectedTags.map(String),
+      search: document.getElementById('searchInput')?.value || '',
+      view:   navView,
+      kind:   wnKind,
+      sort:   document.getElementById('sortFilter')?.value || '',
+      folder: wnCurrentFolder ? { id: wnCurrentFolder.id, name: wnCurrentFolder.name || '' } : null,
+      page:   wnPage,
+      fileId: wnLastOpenedFileId,
+      scroll: wnScrollPos(),
+      at:     Date.now(),
+    }));
+  } catch (_) { /* 容量超過などで控えられなくても一覧の動作には影響させない */ }
+}
+
+function wnTakeReturnState() {
+  const q = new URLSearchParams(location.search);
+  const fromLink = q.has('back');
+  if (fromLink) {
+    q.delete('back');
+    const qs = q.toString();
+    history.replaceState(history.state, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
+  }
+  const navType = performance.getEntriesByType?.('navigation')?.[0]?.type;
+  if (!fromLink && navType !== 'back_forward') return null;
+  try {
+    const s = JSON.parse(sessionStorage.getItem(WN_RETURN_KEY) || 'null');
+    if (!s || !(Date.now() - s.at < WN_RETURN_TTL)) return null;
+    return s;
+  } catch (_) { return null; }
+}
+
+function wnApplyReturnState(s) {
+  const views = ['mine', 'company', 'recent', 'liked', 'all'];
+  if (views.includes(s.view)) navView = s.view;
+  selectedTags = Array.isArray(s.tags) ? s.tags.map(String) : [];
+  const kind = String(s.kind || 'all');
+  wnKind = /^[a-z0-9_-]+$/i.test(kind) ? kind : 'all';
+  const si = document.getElementById('searchInput');
+  if (si) si.value = s.search || '';
+  const sort = document.getElementById('sortFilter');
+  if (sort && s.sort && [...sort.options].some(o => o.value === s.sort)) sort.value = s.sort;
+  const fid = parseInt(s.folder?.id, 10);
+  wnCurrentFolder = fid > 0 && (navView === 'mine' || navView === 'company')
+    ? { id: fid, name: s.folder.name || '' } : null;
+}
+
+/* 開いていたカードの位置まで（足りなければ続きのページも読んで）戻す */
+async function wnRestoreReturnScroll(s) {
+  /* サイドバーの選択表示を戻したビューに合わせる（HTML既定はマイファイル） */
+  if (navView === 'all') {
+    ['navMine', 'navCompany', 'navRecent', 'navLiked'].forEach(id => document.getElementById(id)?.classList.remove('active'));
+  } else if (typeof wnSetNavActive === 'function') {
+    wnSetNavActive(navView);
+  }
+
+  const findCard = () => s.fileId
+    ? document.querySelector(`#${layoutView === 'list' ? 'fileListRows' : 'fileGrid'} [data-file-id="${CSS.escape(String(s.fileId))}"]`)
+    : null;
+  const maxPage = Math.min(parseInt(s.page, 10) || 1, 20);
+  while (s.fileId && !findCard() && wnHasMore && wnPage < maxPage) {
+    const before = wnPage;
+    await loadMoreFiles();
+    if (wnPage === before) break;
+  }
+  await new Promise(r => requestAnimationFrame(r));
+  const card = findCard();
+  if (card) {
+    card.scrollIntoView({ block: 'center' });
+  } else if (s.scroll > 0) {
+    const area = document.getElementById(layoutView === 'list' ? 'listArea' : 'gridArea');
+    if (area && area.scrollHeight > area.clientHeight) area.scrollTop = s.scroll;
+    else window.scrollTo(0, s.scroll);
+  }
+}
 
 /* ページトップへ戻るボタン（無限スクロールで一覧が長くなるため）
    PC幅(768px以上)ではページ全体ではなく #gridArea / #listArea 側が内部スクロールするため、
@@ -1926,6 +2027,7 @@ function renderFiles(reset = true, newItems = null) {
         else toggleMergeSelect(el.dataset.fileId);
         return;
       }
+      wnLastOpenedFileId = el.dataset.fileId;
       location.href = `file-detail.html?id=${el.dataset.fileId}`;
     });
   });

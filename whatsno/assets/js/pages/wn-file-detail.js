@@ -2990,7 +2990,7 @@ function initActions() {
     const ok = await wnDeleteFile(fileId);
     if (ok) {
       wnShowToast('ファイルを削除しました', 'success');
-      setTimeout(() => location.href = 'dashboard.html', 1200);
+      setTimeout(() => location.href = 'dashboard.html?back=1', 1200);
     } else {
       wnShowToast('削除に失敗しました', 'danger');
     }
