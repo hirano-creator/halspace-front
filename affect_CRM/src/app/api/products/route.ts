@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiPermission, requireApiUser } from "@/lib/auth/api-guard";
+import { writeAudit } from "@/lib/audit";
 import { trimOrNull } from "@/lib/normalize";
 import type { ProductListResponse } from "@/app/(app)/products/types";
 
@@ -51,6 +52,7 @@ export async function POST(request: Request) {
   if (typeof parsed === "string") return NextResponse.json({ error: parsed }, { status: 400 });
 
   const product = await prisma.product.create({ data: parsed, select: { id: true } });
+  await writeAudit({ staffId: auth.user.id, action: "product.create", targetType: "Product", targetId: product.id });
   return NextResponse.json({ product });
 }
 

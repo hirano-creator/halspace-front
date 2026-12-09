@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { writeAudit } from "@/lib/audit";
 import { hashPassword } from "@/lib/auth/password";
-import { toRole } from "@/lib/auth/roles";
+import { ROLE_LABELS, toRole } from "@/lib/auth/roles";
 import { normalizeEmail, trimOrNull } from "@/lib/normalize";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -80,15 +81,26 @@ export async function PATCH(request: Request, { params }: Ctx) {
 
   await prisma.staff.update({ where: { id }, data });
 
-  // パスワード等の値そのものは記録しない
-  await prisma.auditLog.create({
-    data: {
-      staffId: auth.user.id,
-      action: "staff.update",
-      targetType: "Staff",
-      targetId: id,
-      detail: Object.keys(data).join(","),
-    },
+  // 実際に変わった項目だけを残す（編集画面は全項目を送ってくるため）。
+  // パスワード・メールアドレス等の値そのものは記録しない
+  const changes: string[] = [];
+  if (data.name !== undefined && data.name !== target.name) changes.push("氏名");
+  if (data.nameKana !== undefined && data.nameKana !== target.nameKana) changes.push("フリガナ");
+  if (data.email !== undefined && data.email !== target.email) changes.push("メールアドレス");
+  if (data.role !== undefined && data.role !== target.role) {
+    changes.push(`権限: ${ROLE_LABELS[toRole(target.role)]} → ${ROLE_LABELS[toRole(data.role)]}`);
+  }
+  if (data.isActive !== undefined && data.isActive !== target.isActive) {
+    changes.push(data.isActive ? "有効にした" : "無効にした");
+  }
+  if (data.passwordHash !== undefined) changes.push("パスワード");
+
+  await writeAudit({
+    staffId: auth.user.id,
+    action: "staff.update",
+    targetType: "Staff",
+    targetId: id,
+    detail: changes.length > 0 ? changes.join("・") : "変更なし",
   });
 
   return NextResponse.json({ ok: true });
@@ -136,9 +148,7 @@ export async function DELETE(request: Request, { params }: Ctx) {
 
   await prisma.staff.delete({ where: { id } });
 
-  await prisma.auditLog.create({
-    data: { staffId: auth.user.id, action: "staff.delete", targetType: "Staff", targetId: id },
-  });
+  await writeAudit({ staffId: auth.user.id, action: "staff.delete", targetType: "Staff", targetId: id });
 
   return NextResponse.json({ ok: true });
 }

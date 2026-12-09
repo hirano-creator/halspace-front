@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiPermission, requireApiUser } from "@/lib/auth/api-guard";
+import { writeAudit } from "@/lib/audit";
 import { findDuplicateCandidates, parseCustomerForm } from "../_shared";
 
 // Next.js 16 では params は Promise で渡ってくる
@@ -58,6 +59,8 @@ export async function PATCH(request: Request, { params }: Ctx) {
     },
   });
 
+  await writeAudit({ staffId: auth.user.id, action: "customer.update", targetType: "Customer", targetId: id });
+
   return NextResponse.json({ ok: true });
 }
 
@@ -74,14 +77,7 @@ export async function DELETE(request: Request, { params }: Ctx) {
 
   await prisma.customer.update({ where: { id }, data: { deletedAt: new Date() } });
   // 個人情報はログに残さない。誰が何をしたかだけ記録する
-  await prisma.auditLog.create({
-    data: {
-      staffId: auth.user.id,
-      action: "customer.delete",
-      targetType: "Customer",
-      targetId: id,
-    },
-  });
+  await writeAudit({ staffId: auth.user.id, action: "customer.delete", targetType: "Customer", targetId: id });
 
   return NextResponse.json({ ok: true });
 }

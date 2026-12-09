@@ -142,6 +142,11 @@ export const FOLLOW_UP_STATUS_LABELS: Record<FollowUpStatus, string> = {
 
 export const SESSION_STATUSES = ["OPEN", "CLOSED", "CANCELLED"] as const;
 export type SessionStatus = (typeof SESSION_STATUSES)[number];
+export const SESSION_STATUS_LABELS: Record<SessionStatus, string> = {
+  OPEN: "受付中",
+  CLOSED: "受付終了",
+  CANCELLED: "中止",
+};
 
 /** 値が候補に含まれるか検査し、含まれなければ null を返す */
 export function toEnum<T extends string>(

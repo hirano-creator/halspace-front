@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiPermission, requireApiUser } from "@/lib/auth/api-guard";
+import { writeAudit } from "@/lib/audit";
 import { MASTER_TYPES, toEnum } from "@/lib/constants";
 
 export async function GET(request: Request) {
@@ -58,6 +59,13 @@ export async function POST(request: Request) {
   const option = await prisma.masterOption.create({
     data: { type, code, label, sortOrder: (max?.sortOrder ?? 0) + 1 },
     select: { id: true, code: true },
+  });
+
+  await writeAudit({
+    staffId: auth.user.id,
+    action: "master.create",
+    targetType: "MasterOption",
+    targetId: option.id,
   });
 
   return NextResponse.json({ option });

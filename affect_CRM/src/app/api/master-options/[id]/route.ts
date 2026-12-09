@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { writeAudit } from "@/lib/audit";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -25,6 +26,16 @@ export async function PATCH(request: Request, { params }: Ctx) {
   if (form.has("sortOrder")) data.sortOrder = Number(form.get("sortOrder")) || 0;
 
   await prisma.masterOption.update({ where: { id }, data });
+  // 並べ替えだけの変更は記録しない（ドラッグのたびにログが埋まるため）
+  if (Object.keys(data).some((k) => k !== "sortOrder")) {
+    await writeAudit({
+      staffId: auth.user.id,
+      action: "master.update",
+      targetType: "MasterOption",
+      targetId: id,
+      detail: "isActive" in data ? (data.isActive ? "有効にした" : "無効にした") : null,
+    });
+  }
   return NextResponse.json({ ok: true });
 }
 
@@ -35,5 +46,6 @@ export async function DELETE(request: Request, { params }: Ctx) {
   const { id } = await params;
 
   await prisma.masterOption.update({ where: { id }, data: { isActive: false } });
+  await writeAudit({ staffId: auth.user.id, action: "master.delete", targetType: "MasterOption", targetId: id });
   return NextResponse.json({ ok: true, deactivated: true });
 }

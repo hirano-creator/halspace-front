@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { verifyPassword } from "@/lib/auth/password";
 import { createSessionToken, type SessionUser } from "@/lib/auth/session";
 import { toRole } from "@/lib/auth/roles";
+import { writeAudit } from "@/lib/audit";
 import { clearRateLimit, clientIp, countAttempts, recordAttempt } from "@/lib/rate-limit";
 
 // 総当たり対策。失敗したときだけ数える（正常なログインは何回でも通す）。
@@ -42,7 +43,17 @@ export async function POST(request: Request) {
   // （どのメールアドレスが登録されているかを推測されないようにするため）
   const ok = staff && staff.isActive && (await verifyPassword(password, staff.passwordHash));
   if (!ok) {
-    await Promise.all([recordAttempt(ipKey), recordAttempt(emailKey)]);
+    await Promise.all([
+      recordAttempt(ipKey),
+      recordAttempt(emailKey),
+      // 入力されたメールアドレスは残さない（打ち間違いで他人のアドレスが残るため）。
+      // 登録済みのアカウントなら、誰のアカウントが狙われたかだけ分かるようにする
+      writeAudit({
+        staffId: staff?.id ?? null,
+        action: "auth.login_failed",
+        detail: staff && !staff.isActive ? "無効のアカウント" : null,
+      }),
+    ]);
     return NextResponse.json(
       { error: "メールアドレスまたはパスワードが違います" },
       { status: 401 },
@@ -50,7 +61,10 @@ export async function POST(request: Request) {
   }
 
   // 正常にログインできたら失敗記録を消す（普段使いで制限にかからないように）
-  await clearRateLimit(emailKey);
+  await Promise.all([
+    clearRateLimit(emailKey),
+    writeAudit({ staffId: staff.id, action: "auth.login" }),
+  ]);
 
   const user: SessionUser = {
     id: staff.id,

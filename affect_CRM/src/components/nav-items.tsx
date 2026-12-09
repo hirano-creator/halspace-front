@@ -7,6 +7,7 @@ import {
   IconCustomer,
   IconFollow,
   IconHome,
+  IconLog,
   IconProduct,
   IconSchool,
   IconSettings,
@@ -38,6 +39,7 @@ const MAIN: NavItem[] = [
 const ADMIN: NavItem[] = [
   { href: "/staff", label: "スタッフ管理", Icon: IconStaff, permission: "staff.manage" },
   { href: "/settings", label: "設定", Icon: IconSettings, permission: "settings.edit" },
+  { href: "/logs", label: "操作ログ", Icon: IconLog, permission: "log.view" },
 ];
 
 /** ロールに応じたナビ項目を返す（区切り線の前後で 2 グループ） */

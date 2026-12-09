@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiUser } from "@/lib/auth/api-guard";
+import { writeAudit } from "@/lib/audit";
 import { countSeats } from "@/lib/reservation";
 import { RESERVATION_SOURCES, toEnum } from "@/lib/constants";
 import { trimOrNull } from "@/lib/normalize";
@@ -48,6 +49,14 @@ export async function POST(request: Request) {
       note: trimOrNull(form.get("note")),
     },
     select: { id: true },
+  });
+
+  await writeAudit({
+    staffId: auth.user.id,
+    action: "reservation.create",
+    targetType: "Reservation",
+    targetId: reservation.id,
+    detail: `${headcount}名`,
   });
 
   return NextResponse.json({ reservation });

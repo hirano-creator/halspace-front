@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiUser } from "@/lib/auth/api-guard";
+import { writeAudit } from "@/lib/audit";
 import { recalcCustomerStats } from "@/lib/customer-stats";
 import { trimOrNull } from "@/lib/normalize";
 import { parseJstDateTime } from "@/lib/utils/time";
@@ -114,6 +115,13 @@ export async function POST(request: Request) {
   if (customerId) {
     await recalcCustomerStats(customerId);
   }
+
+  await writeAudit({
+    staffId: auth.user.id,
+    action: "purchase.create",
+    targetType: "Purchase",
+    targetId: purchase.id,
+  });
 
   return NextResponse.json({ purchase: { ...purchase, customerId, visitId } });
 }

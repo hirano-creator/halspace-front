@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { writeAudit } from "@/lib/audit";
 import { recalcCustomerStats } from "@/lib/customer-stats";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -32,13 +33,11 @@ export async function DELETE(request: Request, { params }: Ctx) {
 
   await recalcCustomerStats(attendance.customerId);
 
-  await prisma.auditLog.create({
-    data: {
-      staffId: auth.user.id,
-      action: "attendance.delete",
-      targetType: "SchoolAttendance",
-      targetId: id,
-    },
+  await writeAudit({
+    staffId: auth.user.id,
+    action: "attendance.delete",
+    targetType: "SchoolAttendance",
+    targetId: id,
   });
 
   return NextResponse.json({ ok: true });

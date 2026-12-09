@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiUser } from "@/lib/auth/api-guard";
+import { writeAudit } from "@/lib/audit";
 import { calcAge } from "@/lib/utils/time";
 import {
   findDuplicateCandidates,
@@ -140,6 +141,13 @@ export async function POST(request: Request) {
       surfProfile: { create: input.surf },
     },
     select: { id: true, code: true, name: true },
+  });
+
+  await writeAudit({
+    staffId: auth.user.id,
+    action: "customer.create",
+    targetType: "Customer",
+    targetId: customer.id,
   });
 
   return NextResponse.json({ customer });

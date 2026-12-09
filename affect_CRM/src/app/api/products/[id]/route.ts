@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { writeAudit } from "@/lib/audit";
 import { parseProductForm } from "../route";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -15,6 +16,7 @@ export async function PATCH(request: Request, { params }: Ctx) {
   if (typeof parsed === "string") return NextResponse.json({ error: parsed }, { status: 400 });
 
   await prisma.product.update({ where: { id }, data: parsed });
+  await writeAudit({ staffId: auth.user.id, action: "product.update", targetType: "Product", targetId: id });
   return NextResponse.json({ ok: true });
 }
 
@@ -25,5 +27,6 @@ export async function DELETE(request: Request, { params }: Ctx) {
   const { id } = await params;
 
   await prisma.product.update({ where: { id }, data: { isActive: false } });
+  await writeAudit({ staffId: auth.user.id, action: "product.delete", targetType: "Product", targetId: id });
   return NextResponse.json({ ok: true });
 }

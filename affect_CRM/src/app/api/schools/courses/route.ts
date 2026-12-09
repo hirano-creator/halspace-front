@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiPermission, requireApiUser } from "@/lib/auth/api-guard";
+import { writeAudit } from "@/lib/audit";
 import { trimOrNull } from "@/lib/normalize";
 import type { CourseListResponse } from "@/app/(app)/schools/types";
 
@@ -64,6 +65,13 @@ export async function POST(request: Request) {
       staffs: { create: parsed.staffIds.map((staffId) => ({ staffId })) },
     },
     select: { id: true },
+  });
+
+  await writeAudit({
+    staffId: auth.user.id,
+    action: "course.create",
+    targetType: "SchoolCourse",
+    targetId: course.id,
   });
 
   return NextResponse.json({ course });

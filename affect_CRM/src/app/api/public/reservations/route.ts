@@ -5,6 +5,7 @@ import { recalcCustomerStats } from "@/lib/customer-stats";
 import { nextCustomerCode } from "@/app/api/customers/_shared";
 import { normalizeEmail, normalizePhone, trimOrNull } from "@/lib/normalize";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
+import { writeAudit } from "@/lib/audit";
 import { formatJstDate } from "@/lib/utils/time";
 
 /** 同一 IP からの連続作成を防ぐ（1 時間に 10 件まで） */
@@ -108,6 +109,15 @@ export async function POST(request: Request) {
   });
 
   await recalcCustomerStats(customerId);
+
+  // ホームページからの予約（操作した人はいない）
+  await writeAudit({
+    staffId: null,
+    action: "reservation.create",
+    targetType: "Reservation",
+    targetId: reservation.id,
+    detail: `${headcount}名・Web 予約${matched ? "" : "（顧客を新規作成）"}`,
+  });
 
   return NextResponse.json({
     reservation: {

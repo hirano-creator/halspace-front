@@ -26,7 +26,9 @@ export type Permission =
   /** 店舗設定の変更 */
   | "settings.edit"
   /** 個人情報を含む CSV の出力 */
-  | "export.personal";
+  | "export.personal"
+  /** 操作ログの閲覧（誰が何をしたか） */
+  | "log.view";
 
 const ADMIN_PERMISSIONS: Permission[] = [
   "customer.delete",
@@ -36,6 +38,7 @@ const ADMIN_PERMISSIONS: Permission[] = [
   "staff.manage",
   "settings.edit",
   "export.personal",
+  "log.view",
 ];
 
 /** ロールごとの権限表。ここを見れば誰が何をできるか分かる */

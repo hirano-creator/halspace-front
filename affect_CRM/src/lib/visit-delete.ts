@@ -6,6 +6,8 @@
 
 import { prisma } from "@/lib/db";
 import { recalcCustomerStats } from "@/lib/customer-stats";
+import { formatYen } from "@/lib/display";
+import { formatJstDateTime } from "@/lib/utils/time";
 
 export interface VisitDeleteResult {
   /** 消した来店の数（存在しない ID は数えない） */
@@ -22,7 +24,7 @@ export async function deleteVisits(ids: string[], staffId: string): Promise<Visi
 
   const visits = await prisma.visit.findMany({
     where: { id: { in: ids } },
-    select: { id: true, customerId: true },
+    select: { id: true, customerId: true, visitedAt: true },
   });
   const visitIds = visits.map((v) => v.id);
   if (visitIds.length === 0) return empty;
@@ -30,7 +32,7 @@ export async function deleteVisits(ids: string[], staffId: string): Promise<Visi
   // 監査ログと顧客集計のために、消す前に購入記録を控えておく
   const purchases = await prisma.purchase.findMany({
     where: { visitId: { in: visitIds } },
-    select: { id: true, visitId: true, customerId: true },
+    select: { id: true, visitId: true, customerId: true, totalAmount: true },
   });
 
   const [, followUpsDeleted] = await prisma.$transaction([
@@ -43,18 +45,20 @@ export async function deleteVisits(ids: string[], staffId: string): Promise<Visi
     // 個人情報は記録しない。誰が何を消したかだけ残す
     prisma.auditLog.createMany({
       data: [
-        ...visitIds.map((id) => ({
+        // 消したあとは引き直せないので、いつの来店だったかだけ残す
+        ...visits.map((v) => ({
           staffId,
           action: "visit.delete",
           targetType: "Visit",
-          targetId: id,
+          targetId: v.id,
+          detail: `${formatJstDateTime(v.visitedAt)} の来店`,
         })),
         ...purchases.map((p) => ({
           staffId,
           action: "purchase.delete",
           targetType: "Purchase",
           targetId: p.id,
-          detail: `来店 ${p.visitId} の削除に伴う`,
+          detail: `${formatYen(p.totalAmount)}・来店の削除に伴う`,
         })),
       ],
     }),

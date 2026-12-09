@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { writeAudit } from "@/lib/audit";
 import { parseCourseForm } from "../route";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -27,6 +28,8 @@ export async function PATCH(request: Request, { params }: Ctx) {
     },
   });
 
+  await writeAudit({ staffId: auth.user.id, action: "course.update", targetType: "SchoolCourse", targetId: id });
+
   return NextResponse.json({ ok: true });
 }
 
@@ -37,5 +40,6 @@ export async function DELETE(request: Request, { params }: Ctx) {
   const { id } = await params;
 
   await prisma.schoolCourse.update({ where: { id }, data: { isActive: false } });
+  await writeAudit({ staffId: auth.user.id, action: "course.delete", targetType: "SchoolCourse", targetId: id });
   return NextResponse.json({ ok: true });
 }

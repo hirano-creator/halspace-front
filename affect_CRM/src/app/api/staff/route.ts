@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { writeAudit } from "@/lib/audit";
 import { hashPassword } from "@/lib/auth/password";
 import { ROLES, toRole } from "@/lib/auth/roles";
 import { normalizeEmail, trimOrNull } from "@/lib/normalize";
@@ -72,9 +73,7 @@ export async function POST(request: Request) {
     select: { id: true },
   });
 
-  await prisma.auditLog.create({
-    data: { staffId: auth.user.id, action: "staff.create", targetType: "Staff", targetId: staff.id },
-  });
+  await writeAudit({ staffId: auth.user.id, action: "staff.create", targetType: "Staff", targetId: staff.id });
 
   return NextResponse.json({ staff });
 }

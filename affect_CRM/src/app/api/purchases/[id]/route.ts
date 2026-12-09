@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { writeAudit } from "@/lib/audit";
 import { recalcCustomerStats } from "@/lib/customer-stats";
+import { formatYen } from "@/lib/display";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -16,7 +18,7 @@ export async function DELETE(request: Request, { params }: Ctx) {
 
   const purchase = await prisma.purchase.findUnique({
     where: { id },
-    select: { id: true, customerId: true, visitId: true },
+    select: { id: true, customerId: true, visitId: true, totalAmount: true },
   });
   if (!purchase) {
     return NextResponse.json({ error: "購入記録が見つかりません" }, { status: 404 });
@@ -41,8 +43,13 @@ export async function DELETE(request: Request, { params }: Ctx) {
     await recalcCustomerStats(purchase.customerId);
   }
 
-  await prisma.auditLog.create({
-    data: { staffId: auth.user.id, action: "purchase.delete", targetType: "Purchase", targetId: id },
+  // 消したあとは引き直せないので、金額だけ残す（個人情報ではない）
+  await writeAudit({
+    staffId: auth.user.id,
+    action: "purchase.delete",
+    targetType: "Purchase",
+    targetId: id,
+    detail: formatYen(purchase.totalAmount),
   });
 
   return NextResponse.json({ ok: true });

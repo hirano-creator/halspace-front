@@ -146,6 +146,7 @@ Railway 起動時に `docker/entrypoint.sh` が `prisma migrate deploy` を流�
 - 金額はすべて `Int`（円）
 - 来店目的・来店経路・未購入理由は自由記述にせず、`MasterOption` のコード値で持つ（分析が成立しなくなるため）。来店経路は複数選択で、`Visit.channelCode` にカンマ区切り（読み書きは `src/lib/visit-channel.ts` 経由）
 - **個人情報をログに出力しない**。氏名・電話・メール・住所は出さず、顧客 ID のみ記録する
+- 登録・編集・削除・ログイン・CSV 出力は `writeAudit()`（`src/lib/audit.ts`）で操作ログに残す。**書き込み API を足したら記録も足す**（操作名は `src/lib/audit-actions.ts` に追加）。閲覧は管理者のみ（`/logs`、権限 `log.view`）。対象の名前は保存せず表示時に引くので、物理削除するものは `detail` に個人情報でない手がかり（日時・金額など）を残す
 
 ## 安定性
 

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { writeAudit } from "@/lib/audit";
 import { trimOrNull } from "@/lib/normalize";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -25,6 +26,16 @@ export async function PATCH(request: Request, { params }: Ctx) {
   if (form.has("sortOrder")) data.sortOrder = Number(form.get("sortOrder")) || 0;
 
   await prisma.tag.update({ where: { id }, data });
+  // 並べ替えだけの変更は記録しない（ドラッグのたびにログが埋まるため）
+  if (Object.keys(data).some((k) => k !== "sortOrder")) {
+    await writeAudit({
+      staffId: auth.user.id,
+      action: "tag.update",
+      targetType: "Tag",
+      targetId: id,
+      detail: "isActive" in data ? (data.isActive ? "有効にした" : "無効にした") : null,
+    });
+  }
   return NextResponse.json({ ok: true });
 }
 
@@ -40,9 +51,24 @@ export async function DELETE(request: Request, { params }: Ctx) {
   const used = await prisma.customerTag.count({ where: { tagId: id } });
   if (used > 0) {
     await prisma.tag.update({ where: { id }, data: { isActive: false } });
+    await writeAudit({
+      staffId: auth.user.id,
+      action: "tag.update",
+      targetType: "Tag",
+      targetId: id,
+      detail: `無効にした（顧客 ${used} 名に付いているため削除せず）`,
+    });
     return NextResponse.json({ ok: true, deactivated: true, used });
   }
 
-  await prisma.tag.delete({ where: { id } });
+  const tag = await prisma.tag.delete({ where: { id }, select: { name: true } });
+  // 消したあとは引き直せないので、タグ名を残す（個人情報ではない）
+  await writeAudit({
+    staffId: auth.user.id,
+    action: "tag.delete",
+    targetType: "Tag",
+    targetId: id,
+    detail: `タグ「${tag.name}」`,
+  });
   return NextResponse.json({ ok: true, deactivated: false });
 }

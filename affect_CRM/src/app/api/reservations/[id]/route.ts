@@ -1,9 +1,15 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiUser } from "@/lib/auth/api-guard";
+import { writeAudit } from "@/lib/audit";
 import { countSeats } from "@/lib/reservation";
 import { recalcCustomerStats } from "@/lib/customer-stats";
-import { RESERVATION_STATUSES, toEnum } from "@/lib/constants";
+import {
+  RESERVATION_STATUS_LABELS,
+  RESERVATION_STATUSES,
+  toEnum,
+  type ReservationStatus,
+} from "@/lib/constants";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -68,6 +74,14 @@ export async function PATCH(request: Request, { params }: Ctx) {
     await prisma.schoolAttendance.delete({ where: { id: reservation.attendance.id } });
     await recalcCustomerStats(reservation.customerId);
   }
+
+  await writeAudit({
+    staffId: auth.user.id,
+    action: "reservation.update",
+    targetType: "Reservation",
+    targetId: id,
+    detail: `${RESERVATION_STATUS_LABELS[reservation.status as ReservationStatus] ?? reservation.status} → ${RESERVATION_STATUS_LABELS[status]}`,
+  });
 
   return NextResponse.json({ ok: true });
 }

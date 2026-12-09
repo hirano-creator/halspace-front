@@ -78,7 +78,14 @@ export const IconSettings = ({ className }: Props) => (
   </svg>
 );
 
-export const IconMenu = ({ className }: Props) => (
+export const IconLog = ({ className }: Props) => (
+  <svg {...base} className={className}>
+    <path d="M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" />
+    <path d="M9 11h7M9 15h7M9 7h3" />
+  </svg>
+);
+
+export const IconMenu =({ className }: Props) => (
   <svg {...base} className={className}>
     <path d="M4 7h16M4 12h16M4 17h16" />
   </svg>

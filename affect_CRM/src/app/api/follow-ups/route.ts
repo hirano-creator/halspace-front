@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiUser } from "@/lib/auth/api-guard";
+import { writeAudit } from "@/lib/audit";
 import { FOLLOW_UP_STATUSES, toEnum } from "@/lib/constants";
 import { trimOrNull } from "@/lib/normalize";
 import { endOfJstDay, formatJstDate, parseJstDateTime, startOfJstDay } from "@/lib/utils/time";
@@ -94,6 +95,13 @@ export async function POST(request: Request) {
       memo: trimOrNull(form.get("memo")),
     },
     select: { id: true },
+  });
+
+  await writeAudit({
+    staffId: auth.user.id,
+    action: "followup.create",
+    targetType: "FollowUp",
+    targetId: followUp.id,
   });
 
   return NextResponse.json({ followUp });

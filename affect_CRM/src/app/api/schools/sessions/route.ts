@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiUser } from "@/lib/auth/api-guard";
+import { writeAudit } from "@/lib/audit";
 import { trimOrNull } from "@/lib/normalize";
 import { parseJstDateTime } from "@/lib/utils/time";
 
@@ -16,6 +17,12 @@ export async function POST(request: Request) {
   }
 
   const session = await prisma.schoolSession.create({ data: parsed, select: { id: true } });
+  await writeAudit({
+    staffId: auth.user.id,
+    action: "session.create",
+    targetType: "SchoolSession",
+    targetId: session.id,
+  });
   return NextResponse.json({ session });
 }
 

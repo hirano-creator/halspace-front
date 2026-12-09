@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiUser } from "@/lib/auth/api-guard";
+import { writeAudit } from "@/lib/audit";
 import { recalcCustomerStats } from "@/lib/customer-stats";
 import { trimOrNull } from "@/lib/normalize";
 import { formatJstDate, parseJstDateTime } from "@/lib/utils/time";
@@ -73,6 +74,12 @@ export async function POST(request: Request) {
   // 既存の参加履歴に評価を書き足す
   if (attendanceId) {
     await prisma.schoolAttendance.update({ where: { id: attendanceId }, data });
+    await writeAudit({
+      staffId: auth.user.id,
+      action: "attendance.update",
+      targetType: "SchoolAttendance",
+      targetId: attendanceId,
+    });
     return NextResponse.json({ ok: true });
   }
 
@@ -97,6 +104,13 @@ export async function POST(request: Request) {
   });
 
   await recalcCustomerStats(customerId);
+
+  await writeAudit({
+    staffId: auth.user.id,
+    action: "attendance.create",
+    targetType: "SchoolAttendance",
+    targetId: attendance.id,
+  });
 
   return NextResponse.json({ attendance });
 }

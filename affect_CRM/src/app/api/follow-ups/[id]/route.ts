@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiPermission, requireApiUser } from "@/lib/auth/api-guard";
-import { FOLLOW_UP_STATUSES, toEnum } from "@/lib/constants";
+import { writeAudit } from "@/lib/audit";
+import { FOLLOW_UP_STATUS_LABELS, FOLLOW_UP_STATUSES, toEnum } from "@/lib/constants";
 import { trimOrNull } from "@/lib/normalize";
 import { parseJstDateTime } from "@/lib/utils/time";
 
@@ -42,6 +43,14 @@ export async function PATCH(request: Request, { params }: Ctx) {
     },
   });
 
+  await writeAudit({
+    staffId: auth.user.id,
+    action: "followup.update",
+    targetType: "FollowUp",
+    targetId: id,
+    detail: status ? `状態: ${FOLLOW_UP_STATUS_LABELS[status]}` : null,
+  });
+
   return NextResponse.json({ ok: true });
 }
 
@@ -51,5 +60,6 @@ export async function DELETE(request: Request, { params }: Ctx) {
   const { id } = await params;
 
   await prisma.followUp.delete({ where: { id } });
+  await writeAudit({ staffId: auth.user.id, action: "followup.delete", targetType: "FollowUp", targetId: id });
   return NextResponse.json({ ok: true });
 }

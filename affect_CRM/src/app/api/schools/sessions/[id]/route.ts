@@ -1,8 +1,15 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiPermission, requireApiUser } from "@/lib/auth/api-guard";
-import { ACTIVE_RESERVATION_STATUSES, SESSION_STATUSES, toEnum } from "@/lib/constants";
+import { writeAudit } from "@/lib/audit";
+import {
+  ACTIVE_RESERVATION_STATUSES,
+  SESSION_STATUS_LABELS,
+  SESSION_STATUSES,
+  toEnum,
+} from "@/lib/constants";
 import { trimOrNull } from "@/lib/normalize";
+import { formatJstDate } from "@/lib/utils/time";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -45,6 +52,14 @@ export async function PATCH(request: Request, { params }: Ctx) {
     },
   });
 
+  await writeAudit({
+    staffId: auth.user.id,
+    action: "session.update",
+    targetType: "SchoolSession",
+    targetId: id,
+    detail: status ? `状態: ${SESSION_STATUS_LABELS[status]}` : null,
+  });
+
   return NextResponse.json({ ok: true });
 }
 
@@ -64,6 +79,20 @@ export async function DELETE(request: Request, { params }: Ctx) {
     );
   }
 
+  const session = await prisma.schoolSession.findUnique({
+    where: { id },
+    select: { date: true, startTime: true, course: { select: { name: true } } },
+  });
+  if (!session) return NextResponse.json({ error: "開催枠が見つかりません" }, { status: 404 });
+
   await prisma.schoolSession.delete({ where: { id } });
+  // 消したあとは引き直せないので、どの枠だったかを残す
+  await writeAudit({
+    staffId: auth.user.id,
+    action: "session.delete",
+    targetType: "SchoolSession",
+    targetId: id,
+    detail: `${session.course.name} ${formatJstDate(session.date)} ${session.startTime}`,
+  });
   return NextResponse.json({ ok: true });
 }

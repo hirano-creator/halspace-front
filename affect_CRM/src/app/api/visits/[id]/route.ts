@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiPermission, requireApiUser } from "@/lib/auth/api-guard";
+import { writeAudit } from "@/lib/audit";
 import { recalcCustomerStats } from "@/lib/customer-stats";
 import { deleteVisits } from "@/lib/visit-delete";
 import { guestLabel } from "@/lib/display";
@@ -133,6 +134,19 @@ export async function PATCH(request: Request, { params }: Ctx) {
   for (const customerId of targets) {
     await recalcCustomerStats(customerId);
   }
+
+  await writeAudit({
+    staffId: auth.user.id,
+    action: "visit.update",
+    targetType: "Visit",
+    targetId: id,
+    detail:
+      input.customerId !== existing.customerId
+        ? input.customerId
+          ? "顧客の紐付けを変更"
+          : "顧客の紐付けを解除"
+        : null,
+  });
 
   return NextResponse.json({ ok: true });
 }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiUser } from "@/lib/auth/api-guard";
 import { can } from "@/lib/auth/roles";
+import { writeAudit } from "@/lib/audit";
 import { csvResponse } from "@/lib/csv";
 import { resolvePeriod } from "@/lib/analytics-period";
 import { guestLabel } from "@/lib/display";
@@ -44,9 +45,7 @@ export async function GET(request: Request) {
 
   // 誰が何を出したかを記録する（顧客情報の持ち出しになるため）
   const audit = () =>
-    prisma.auditLog.create({
-      data: { staffId: auth.user.id, action: "export.csv", targetType: type, detail: period.key },
-    });
+    writeAudit({ staffId: auth.user.id, action: "export.csv", targetType: type, detail: period.label });
 
   const masters = await prisma.masterOption.findMany({ select: { type: true, code: true, label: true } });
   const labelOf = (t: string, code: string | null) =>

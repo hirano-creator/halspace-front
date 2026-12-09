@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiPermission, requireApiUser } from "@/lib/auth/api-guard";
+import { writeAudit } from "@/lib/audit";
 import { trimOrNull } from "@/lib/normalize";
 
 export async function GET(request: Request) {
@@ -47,6 +48,8 @@ export async function POST(request: Request) {
     },
     select: { id: true },
   });
+
+  await writeAudit({ staffId: auth.user.id, action: "tag.create", targetType: "Tag", targetId: tag.id });
 
   return NextResponse.json({ tag });
 }
