@@ -61,7 +61,7 @@ window.SS = window.SS || {};
   ];
   const calFromApi = c => ({
     id: 'c' + c.id, sid: c.id, type: 'custom', parentId: c.parent_id ? 'c' + c.parent_id : null, name: c.name, desc: c.description || '', color: c.color, icon: c.icon,
-    view: c.view_perm, edit: c.edit_perm, users: c.users_note || '', notify: c.notify, visible: c.visible, canEdit: c.can_edit_events
+    view: c.view_perm, edit: c.edit_perm, users: c.users_note || '', notify: c.notify, visible: c.visible, canEdit: c.can_edit_events, noOverlap: !!c.no_overlap
   });
   /* 予定は画面では文字の番号で扱う（data-arg が文字になるため） */
   const evFromApi = e => ({
@@ -222,6 +222,25 @@ window.SS = window.SS || {};
     });
     return out.sort((a, b) => (a.start + (a.allDay ? '00:00' : a.st)).localeCompare(b.start + (b.allDay ? '00:00' : b.st)));
   };
+  /* 予約カレンダー（同じ時間に重ねて入れられない）。止めるのは API（ReservationGuard）で、ここは入力中に先に知らせるための補助。
+     読み込み済みの予定だけを見るので、遠い先の重なりは保存したときに API が知らせる。重なった相手の回を返す */
+  const dayNo = s => Math.round(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 864e5);
+  const span = o => o.allDay ? [dayNo(o.start) * 1440, (dayNo(o.end) + 1) * 1440] : [dayNo(o.start) * 1440 + mins(o.st), dayNo(o.end) * 1440 + mins(o.en)];
+  SS.clashOf = ev => {
+    const c = SS.cal(ev.cal);
+    if (!c || !c.noOverlap || !D.range) return null;
+    const to = D.range.to, mine = occurrences(ev, ev.start, to).map(span);
+    if (!mine.length) return null;
+    let hit = null;
+    D.events.forEach(o => {
+      if (o.cal !== ev.cal || (ev.id && o.id === ev.id)) return;
+      occurrences(o, ev.start, to).forEach(x => {
+        const b = span(x);
+        if (mine.some(a => a[0] < b[1] && b[0] < a[1]) && (!hit || b[0] < span(hit)[0])) hit = x;
+      });
+    });
+    return hit;
+  };
   SS.onDay = (list, d) => list.filter(o => o.start <= d && o.end >= d);
   SS.isLong = o => o.allDay || o.start !== o.end;
 
@@ -255,7 +274,7 @@ window.SS = window.SS || {};
     D.events = D.events.filter(e => e.id !== ev.id);
   };
   SS.saveCalendar = async (cal, isNew) => {
-    const body = { parent_id: cal.parentId ? +cal.parentId.slice(1) : null, name: cal.name, description: cal.desc || null, color: cal.color, icon: cal.icon || 'cal', view_perm: cal.view, edit_perm: cal.edit, users_note: cal.users || null, notify: !!cal.notify, visible: cal.visible !== false };
+    const body = { parent_id: cal.parentId ? +cal.parentId.slice(1) : null, name: cal.name, description: cal.desc || null, color: cal.color, icon: cal.icon || 'cal', view_perm: cal.view, edit_perm: cal.edit, users_note: cal.users || null, notify: !!cal.notify, visible: cal.visible !== false, no_overlap: !!cal.noOverlap };
     const r = isNew ? await SS.api('POST', '/schedule/calendars', body) : await SS.api('PUT', '/schedule/calendars/' + cal.sid, body);
     const saved = calFromApi(r.calendar), i = D.calendars.findIndex(c => c.id === saved.id);
     if (i >= 0) D.calendars[i] = saved; else D.calendars.push(saved);

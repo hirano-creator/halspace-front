@@ -291,6 +291,7 @@
         <div class="checks"><label class="ckl"><input type="checkbox" id="f_allday" ${ev.allDay ? 'checked' : ''}>終日</label><label class="ckl"><input type="checkbox" id="f_imp" ${ev.important ? 'checked' : ''}>重要な予定にする</label></div>
         <div class="fld-2"><label class="fld"><span>所属カレンダー</span><select id="f_cal">${cals.map(c => opt(c.id, c.type === 'personal' ? '共有カレンダー（基本）' : calLabel(c), ev.cal)).join('')}</select></label>
           <label class="fld"><span>場所</span><input id="f_place" value="${h(ev.place)}" placeholder="会議室・訪問先など" maxlength="200"></label></div>
+        <div class="cal-note resv" id="resvNote" role="status" hidden></div>
         <div class="fld full"><span>色</span><div class="swatches ev-sw">${evSwatches(ev)}</div></div>
         <div class="fld-2"><label class="fld"><span>担当者</span><select id="f_assignee">${opt('', '（なし）', ev.assignee)}${D.members.map(e => opt(e.id, e.name + (SS.deptName(e.department_id) ? '（' + SS.deptName(e.department_id) + '）' : ''), ev.assignee)).join('')}</select></label>
           <label class="fld"><span>部署</span><select id="f_dept">${opt('', '（なし）', ev.deptId)}${D.departments.map(d => opt(d.id, d.name, ev.deptId)).join('')}</select></label></div>
@@ -328,6 +329,8 @@
           ${kids.length ? '<p class="hint">閲覧権限・編集権限・通知は、中のカレンダーにも同じように効きます。</p>' : ''}
         </div>
         <div class="cal-note" id="c_inherit" ${p ? '' : 'hidden'}>${I('layers', 14)}<span>見られる人・予定を入れられる人・通知は「<b id="c_inherit_name">${h(p ? p.name : '')}</b>」と同じです。</span></div>
+        <div class="checks"><label class="ckl"><input type="checkbox" id="c_noov" ${c.noOverlap ? 'checked' : ''}>予約カレンダーにする（同じ時間に予定を重ねて入れられない）</label></div>
+        <p class="hint">設備・会議室・社用車などの二重予約を防ぎます。1 台・1 部屋ごとにカレンダーを分けて使います（例：社用車 → プリウス・ハイエース）。中のカレンダーは 1 つずつ別の設備として比べます。</p>
         <div class="checks"><label class="ckl"><input type="checkbox" id="c_visible" ${c.visible !== false ? 'checked' : ''}>メニューに表示する</label></div>
       </div>
       <div class="modal-f">${isNew ? '' : `<button class="btn danger" data-act="askdelcal" data-arg="${c.id}">${I('trash', 14)}削除</button>`}<span class="grow"></span><button class="btn" data-act="close">キャンセル</button><button class="btn primary" data-act="calsave" id="saveBtn">保存</button></div></div></div>`;
@@ -364,7 +367,7 @@
   V.calmanage = function () {
     const rows = SS.calTree(SS.D.calendars).map(c => {
       const fixed = c.type !== 'custom', child = !!c.parentId, same = '<span class="mute">外側と同じ</span>';
-      return `<tr class="${child ? 'child' : ''}"><td>${child ? '<span class="tree" aria-hidden="true">└</span>' : ''}<span class="lg strong" ${sty(PAL[c.color] || PAL.gray)}><i class="dot"></i>${h(c.name)}</span>${fixed ? '<span class="tag">標準</span>' : ''}<small>${h(c.desc || '')}</small></td>
+      return `<tr class="${child ? 'child' : ''}"><td>${child ? '<span class="tree" aria-hidden="true">└</span>' : ''}<span class="lg strong" ${sty(PAL[c.color] || PAL.gray)}><i class="dot"></i>${h(c.name)}</span>${fixed ? '<span class="tag">標準</span>' : ''}${c.noOverlap ? `<span class="tag resv" title="同じ時間に予定を重ねて入れられません">${I('lock', 11)}予約</span>` : ''}<small>${h(c.desc || '')}</small></td>
         <td>${fixed ? (c.type === 'personal' ? '本人のみ' : '全社員') : child ? same : SS.PERM[c.view]}</td>
         <td>${fixed ? (c.type === 'personal' ? '本人' : '登録者・部署管理者') : child ? same : SS.PERM[c.edit]}</td>
         <td>${fixed ? '全社員' : child ? same : h(c.users || '—')}</td>
@@ -374,7 +377,7 @@
     }).join('');
     return page('カレンダー管理', '業務に合わせてカレンダーを追加し、見られる人・予定を入れられる人を決めます。', `<button class="btn primary" data-act="calnew">${I('plus')}新しいカレンダー</button>`,
       `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>カレンダー</th><th>閲覧できる人</th><th>予定を入れられる人</th><th>利用者</th><th>通知</th><th>メニューに表示</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
-      <p class="hint">「中に追加」で、カレンダーの中にカレンダーを作れます（例：配車 → 4㌧車・10㌧大型車）。中のカレンダーの見られる人・予定を入れられる人は、外側のカレンダーと同じです。「メニューに表示」をオフにすると、管理者以外のメニューから消え、その予定も見えなくなります（外側をオフにすると中のカレンダーも消えます）。通知はまだ送られません（設定だけ保存されます）。</p>`);
+      <p class="hint">「中に追加」で、カレンダーの中にカレンダーを作れます（例：配車 → 4㌧車・10㌧大型車）。「予約」の印は予約カレンダー（同じ時間に予定を重ねて入れられない）です。中のカレンダーの見られる人・予定を入れられる人は、外側のカレンダーと同じです。「メニューに表示」をオフにすると、管理者以外のメニューから消え、その予定も見えなくなります（外側をオフにすると中のカレンダーも消えます）。通知はまだ送られません（設定だけ保存されます）。</p>`);
   };
 
   /* 部署・拠点（企業管理者は編集、部署管理者は閲覧のみ） */

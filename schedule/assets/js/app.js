@@ -82,6 +82,19 @@
     $('f_st').disabled = $('f_en').disabled = ad;
     $('untilBox').hidden = $('f_repeat').value === 'none';
     const auto = SS.calColor($('f_cal').value); $('autoSw').style.cssText = `--c:${auto[0]};--cb:${auto[1]}`;
+    syncResv();
+  }
+  /* 予約カレンダーなら、その旨と、読み込み済みの予定との重なりを先に知らせる（止めるのは API） */
+  function syncResv() {
+    const c = SS.cal($('f_cal').value), box = $('resvNote');
+    if (!box) return;
+    box.hidden = !(c && c.noOverlap);
+    if (box.hidden) return;
+    const x = SS.clashOf(readForm(Object.assign({}, S.modal.ev)));
+    box.classList.toggle('bad', !!x);
+    if (!x) { box.innerHTML = `${SS.I('lock', 14)}<span>「${SS.h(c.name)}」は予約カレンダーです。ほかの予定と重なる時間には入れられません。</span>`; return; }
+    const who = x.assignee || x.owner, when = SS.md(x.start) + ' ' + (x.start !== x.end ? (x.allDay ? '' : x.st) + '〜' + SS.md(x.end) + (x.allDay ? '' : ' ' + x.en) : SS.timeOf(x));
+    box.innerHTML = `${SS.I('lock', 14)}<span>この時間は「${SS.h(x.title)}」（${SS.h(when)}${who ? '・' + SS.h(SS.emp(who).name) : ''}）と重なっています。時間をずらすか、別のカレンダーを選んでください。</span>`;
   }
   /* 入力画面の内容を状態に写す（保存に失敗して描き直しても、入力が消えないように） */
   function readForm(ev) {
@@ -237,13 +250,13 @@
     calnew(a) {   // a = 外側のカレンダー（その中に追加するとき）
       const p = a && SS.isParentCal(SS.cal(a)) ? SS.cal(a) : null;
       S.modal = { type: 'cal', isNew: true, cal: { id: null, type: 'custom', parentId: p ? p.id : null, name: '', desc: '', color: p ? nextColor(p) : 'gray', icon: p ? p.icon : 'cal',
-        view: p ? p.view : 'all', edit: p ? p.edit : 'manager', users: p ? p.users : '全社員', notify: p ? p.notify : true, visible: true } };
+        view: p ? p.view : 'all', edit: p ? p.edit : 'manager', users: p ? p.users : '全社員', notify: p ? p.notify : true, visible: true, noOverlap: p ? !!p.noOverlap : false } };
       S.drawer = false; focusNew = true;
     },
     caledit(a) { S.modal = { type: 'cal', isNew: false, cal: Object.assign({}, SS.cal(a)) }; },
     calsave() {
       const m = S.modal, c = m.cal;
-      Object.assign(c, { parentId: $('c_parent').value || null, name: $('c_name').value.trim(), desc: $('c_desc').value.trim(), color: (document.querySelector('[name=c_color]:checked') || {}).value || 'gray', view: $('c_view').value, edit: $('c_edit').value, users: $('c_users').value.trim(), notify: $('c_notify').checked, visible: $('c_visible').checked });
+      Object.assign(c, { parentId: $('c_parent').value || null, name: $('c_name').value.trim(), desc: $('c_desc').value.trim(), color: (document.querySelector('[name=c_color]:checked') || {}).value || 'gray', view: $('c_view').value, edit: $('c_edit').value, users: $('c_users').value.trim(), notify: $('c_notify').checked, visible: $('c_visible').checked, noOverlap: $('c_noov').checked });
       if (!c.name) { $('c_name').focus(); SS.toast('カレンダー名を入力してください'); return false; }
       m.err = null;
       withBusy(async () => {
