@@ -177,3 +177,119 @@ function jumpToChatMessage(container, id) {
   setTimeout(() => el.classList.remove('flash'), 1600);
   return true;
 }
+
+/* ===== 画像以外の添付（PDF・TIF・Excel など） =====
+   API は画像を images[]（URL）、それ以外を files[]（{url,name,size,ext}）で返す。
+   ファイルは Bearer 付きで取ってから、PDF は新しいタブで開き、それ以外は元の名前で保存する。
+   PDF 以外をブラウザで開かないのは、HTML/SVG を同じオリジンの blob で開くとスクリプトが動くため */
+
+/** 1ファイル・1通あたりの上限。バックエンド（ChatAttachmentStore::MAX_KB / post_max_size 100M）に合わせる */
+const CHAT_FILE_MAX = 50 * 1024 * 1024;
+const CHAT_TOTAL_MAX = 90 * 1024 * 1024;
+const CHAT_BLOCKED_EXT = ['exe', 'com', 'bat', 'cmd', 'msi', 'msp', 'scr', 'pif', 'cpl', 'vbs', 'vbe', 'js', 'jse',
+  'ws', 'wsf', 'wsh', 'ps1', 'psm1', 'hta', 'jar', 'lnk', 'reg', 'dll', 'sh', 'app', 'apk'];
+
+/** 吹き出しに画像として出す形式（ChatAttachmentStore::INLINE_IMAGE_MIMES と同じ）。TIFF はファイル扱い */
+function isChatInlineImage(file) {
+  return ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/bmp'].includes(file.type);
+}
+
+/** 添付に足してよいかを確かめる。だめなら理由の文を返す（current は添付予定の File[]） */
+function chatAttachError(file, current) {
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  if (CHAT_BLOCKED_EXT.includes(ext)) return `${file.name} は添付できない種類のファイルです`;
+  if (file.size > CHAT_FILE_MAX) return `${file.name} は50MBを超えているため添付できません`;
+  if (current.length >= 10) return '1回に添付できるのは10個までです';
+  const total = current.reduce((s, f) => s + f.size, 0) + file.size;
+  if (total > CHAT_TOTAL_MAX) return '1回に送れるのは合計90MBまでです。分けて送ってください';
+  return null;
+}
+
+function chatFileSize(n) {
+  if (!n && n !== 0) return '';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function chatFileIcon(ext) {
+  if (ext === 'pdf') return 'fa-file-pdf';
+  if (['tif', 'tiff', 'heic', 'svg', 'psd', 'ai'].includes(ext)) return 'fa-file-image';
+  if (['xls', 'xlsx', 'csv'].includes(ext)) return 'fa-file-excel';
+  if (['doc', 'docx'].includes(ext)) return 'fa-file-word';
+  if (['ppt', 'pptx'].includes(ext)) return 'fa-file-powerpoint';
+  if (['zip', '7z', 'rar', 'lzh'].includes(ext)) return 'fa-file-zipper';
+  if (['mp4', 'mov', 'avi', 'webm'].includes(ext)) return 'fa-file-video';
+  if (['txt', 'log'].includes(ext)) return 'fa-file-lines';
+  return 'fa-file';
+}
+
+function chatEsc(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+/** 吹き出しの中に出すファイルの一覧。0件なら何も出さない */
+function chatFilesHtml(files) {
+  if (!files || !files.length) return '';
+  return `<div class="msg-files">${files.map(f => `
+    <button type="button" class="msg-file" data-file-url="${chatEsc(f.url)}" data-file-name="${chatEsc(f.name)}" data-file-ext="${chatEsc(f.ext)}"
+            title="${f.ext === 'pdf' ? '開く' : '保存'}: ${chatEsc(f.name)}">
+      <i class="fa-solid ${chatFileIcon(f.ext)}"></i>
+      <span class="msg-file-t"><b>${chatEsc(f.name)}</b><small>${chatFileSize(f.size)}</small></span>
+      <i class="fa-solid ${f.ext === 'pdf' ? 'fa-arrow-up-right-from-square' : 'fa-download'} msg-file-go"></i>
+    </button>`).join('')}</div>`;
+}
+
+/** 添付予定の一覧に出すファイルのチップ（画像以外用） */
+function chatPendingFileHtml(file, i) {
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  return `<span class="msg-file pending">
+    <i class="fa-solid ${chatFileIcon(ext)}"></i>
+    <span class="msg-file-t"><b>${chatEsc(file.name)}</b><small>${chatFileSize(file.size)}</small></span>
+    <button type="button" data-rm="${i}" title="添付をやめる"><i class="fa-solid fa-xmark"></i></button>
+  </span>`;
+}
+
+/** ファイルのタップを受ける（再描画しても効くよう親に1回だけ付ける） */
+function initChatFiles(container, onError) {
+  container.addEventListener('click', async e => {
+    const btn = e.target.closest('[data-file-url]');
+    if (!btn || !container.contains(btn)) return;
+    e.preventDefault();
+    if (btn.classList.contains('loading')) return;
+
+    let url = btn.dataset.fileUrl;
+    // API が http:// の URL を返しても Mixed Content で止まらないよう https に上げる
+    if (location.protocol === 'https:' && url.startsWith('http://')) url = 'https://' + url.slice(7);
+    const isPdf = btn.dataset.fileExt === 'pdf';
+    // ポップアップ扱いにならないよう、タブはタップの直後（await の前）に開いておく
+    const win = isPdf ? window.open('', '_blank') : null;
+
+    btn.classList.add('loading');
+    try {
+      const token = sessionStorage.getItem('space_token');
+      const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+      if (!res.ok) throw new Error(res.status === 403 ? '閲覧の権限がありません' : 'ファイルを取得できませんでした');
+      const raw = await res.blob();
+      const blob = isPdf ? new Blob([raw], { type: 'application/pdf' }) : raw;
+      const blobUrl = URL.createObjectURL(blob);
+      if (win) {
+        win.location.href = blobUrl;
+      } else {
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = btn.dataset.fileName || 'file';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    } catch (err) {
+      if (win) win.close();
+      onError?.(err.message || 'ファイルを開けませんでした');
+    } finally {
+      btn.classList.remove('loading');
+    }
+  });
+}

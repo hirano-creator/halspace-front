@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;900&family=Poppins:wght@700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
-  <link rel="stylesheet" href="../assets/css/app.css?v=20261209">
+  <link rel="stylesheet" href="../assets/css/app.css?v=20261210">
 </head>
 <body class="chat-page">
 <div class="app-layout">
@@ -127,6 +127,8 @@
               <div class="cr-input-tools">
                 <label class="cr-ib" for="imgInput" title="画像を添付"><i class="fa-solid fa-image"></i></label>
                 <input type="file" id="imgInput" accept="image/*" multiple style="display:none">
+                <label class="cr-ib" for="fileInput" title="ファイルを添付（PDF・TIF など）"><i class="fa-solid fa-paperclip"></i></label>
+                <input type="file" id="fileInput" multiple style="display:none">
                 <span class="sp"></span>
                 <button class="cr-send" id="btnSend"><i class="fa-solid fa-paper-plane"></i></button>
               </div>
@@ -234,7 +236,7 @@
 <script src="../assets/js/auth.js?v=14"></script>
 <script src="../assets/js/api.js?v=20261021a"></script>
 <script src="../assets/js/notify-sound.js?v=20261021b"></script>
-<script src="../assets/js/chat-reply.js?v=20261021c"></script>
-<script src="../assets/js/pages/chat.js?v=20261209"></script>
+<script src="../assets/js/chat-reply.js?v=20261210"></script>
+<script src="../assets/js/pages/chat.js?v=20261210"></script>
 </body>
 </html>

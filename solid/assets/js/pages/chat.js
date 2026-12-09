@@ -29,7 +29,7 @@ let activeRoom = null;      // 開いているルームの詳細
 let activeChannel = null;   // 物件チャットのチャンネル
 let messages = [];
 let replyTo = null;         // 引用返信の対象
-let pendingImages = [];     // 添付予定の画像（複数可）
+let pendingImages = [];     // 添付予定の画像・ファイル（PDF・TIF など、複数可）
 let searchWord = '';
 let listWidth = Number(localStorage.getItem('solid_chat_list_w')) || 388;
 
@@ -309,6 +309,7 @@ function messageHtml(m, prevDate) {
       ${m.quote ? quoteHtml(m.quote) : ''}
       ${m.body ? `<div class="cr-text">${body}</div>` : ''}
       ${imagesHtml(m)}
+      ${chatFilesHtml(m.files)}
       ${reactionsHtml(m.reactions)}
     </div>
   </div>`);
@@ -368,7 +369,8 @@ function startReply(id) {
   if (!m) return;
   replyTo = m;
   $('replyName').textContent = `${m.user_name} に返信`;
-  $('replyBody').textContent = (m.body || '［画像］').replace(/\n/g, ' ').slice(0, 60);
+  const label = m.body || (m.files?.length && !(m.images?.length || m.image_path) ? `［ファイル］${m.files[0].name}` : '［画像］');
+  $('replyBody').textContent = label.replace(/\n/g, ' ').slice(0, 60);
 
   /* サムネは一覧で読み込み済みのblobを使い回す（未ロードなら出さない） */
   const loaded = $('msgList').querySelector(`[data-id="${id}"] img.cr-img[src]`);
@@ -415,15 +417,17 @@ function clearImage() {
   $('imgPreview').style.display = 'none';
   $('imgPreview').innerHTML = '';
   $('imgInput').value = '';
+  $('fileInput').value = '';
 }
 
 function renderImagePreview() {
   const area = $('imgPreview');
   if (!pendingImages.length) { area.style.display = 'none'; area.innerHTML = ''; return; }
   area.style.display = 'flex';
-  area.innerHTML = pendingImages.map((file, i) => `
-    <div><img src="${URL.createObjectURL(file)}" alt="添付予定"><button data-rm="${i}"><i class="fa-solid fa-xmark"></i></button></div>
-  `).join('');
+  area.innerHTML = pendingImages.map((file, i) => isChatInlineImage(file)
+    ? `<div><img src="${URL.createObjectURL(file)}" alt="添付予定"><button data-rm="${i}"><i class="fa-solid fa-xmark"></i></button></div>`
+    : chatPendingFileHtml(file, i)
+  ).join('');
   area.querySelectorAll('[data-rm]').forEach(btn => {
     btn.addEventListener('click', () => {
       pendingImages.splice(Number(btn.dataset.rm), 1);
@@ -763,13 +767,32 @@ initChatGestures($('msgList'), {
 initChatReactions($('msgList'), toggleReaction);
 $('btnSend').addEventListener('click', send);
 
-$('imgInput').addEventListener('change', e => {
-  Array.from(e.target.files ?? []).forEach(f => {
-    if (f.type.startsWith('image/')) pendingImages.push(f);
-  });
+/* 画像ボタン・クリップボタンのどちらから選んでも同じ添付予定に入る（PDF・TIF なども可） */
+function addAttachments(files) {
+  for (const f of files) {
+    const err = chatAttachError(f, pendingImages);
+    if (err) { solidToast(err, false); continue; }
+    pendingImages.push(f);
+  }
   renderImagePreview();
+}
+['imgInput', 'fileInput'].forEach(id => $(id).addEventListener('change', e => {
+  addAttachments(Array.from(e.target.files ?? []));
   e.target.value = '';
+}));
+
+/* PC: 入力欄へのドラッグ＆ドロップでも添付できる */
+const composer = $('msgInput').closest('.cr-input-box');
+composer.addEventListener('dragover', e => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
+composer.addEventListener('drop', e => {
+  if (!e.dataTransfer?.files?.length) return;
+  e.preventDefault();
+  if (!activeKey) return;
+  addAttachments(Array.from(e.dataTransfer.files));
 });
+
+/* 添付ファイル（PDF など）のタップで開く・保存する（chat-reply.js） */
+initChatFiles($('msgList'), msg => solidToast(msg, false));
 
 $('roomSearch').addEventListener('input', e => {
   searchWord = e.target.value.trim();
