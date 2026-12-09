@@ -33,6 +33,23 @@
 .el-more { position:absolute; top:4px; right:2px; width:26px; height:28px; border:none; background:none; color:#a0a6ac; border-radius:6px; cursor:pointer; }
 .el-more:hover { background:#f0f2f5; color:var(--text); }
 
+/* ドラッグで並べ替え（links.js の「ドラッグで並べ替え」） */
+.el-drag-hint { font-size:11.5px; color:var(--muted); margin:-6px 2px 10px; }
+.el-drag-hint i { margin-right:4px; color:#b2bec3; }
+.el-tile[data-drag] { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+.el-tile[data-drag] .el-tile-a { -webkit-user-drag:none; }
+.el-tile.is-placeholder { border:1.5px dashed var(--primary); background:#fff4ee; }
+.el-tile.is-placeholder > * { visibility:hidden; }
+.el-ghost { position:fixed; left:0; top:0; z-index:1200; pointer-events:none; margin:0; background:var(--white); border-color:#ffd3c2; box-shadow:0 12px 28px rgba(0,0,0,.18); opacity:.95; }
+.el-tiles > .el-sec-empty { grid-column:1 / -1; }
+.el-tiles > .el-sec-empty:not(:only-child) { display:none; }
+body.el-dragging, body.el-dragging * { cursor:grabbing !important; }
+body.el-dragging .el-tiles { min-height:40px; }
+body.el-dragging [data-shelf] { transition:background .15s; }
+body.el-dragging [data-shelf]:has(.is-placeholder) { background:#fffaf7; }
+body.el-dragging .el-tile:hover { border-color:#eef0f2; background:none; }
+body.el-dragging .el-tile.is-placeholder:hover { border-color:var(--primary); background:#fff4ee; }
+
 /* サムネイル（画像は切らずに全体を収める。アイコンは中央に小さく置く） */
 .el-th { width:84px; height:50px; flex-shrink:0; border-radius:7px; overflow:hidden; background:#f0f2f5; display:flex; align-items:center; justify-content:center; color:#b2bec3; }
 .el-th img { width:100%; height:100%; object-fit:contain; display:block; }
