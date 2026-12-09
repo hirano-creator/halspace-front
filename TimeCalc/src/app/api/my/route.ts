@@ -3,6 +3,7 @@
 
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { NO_QR_PENDING } from "@/lib/attendance/clock-service";
 import { requireApiUser } from "@/lib/auth/api-guard";
 import { resolveFeatures } from "@/lib/auth/features";
 import {
@@ -75,7 +76,15 @@ export async function GET(request: Request) {
   const eventsByDate = new Map<string, { type: ClockEventType; time: string }[]>();
   // 店舗の端末で打刻した日（身に覚えのない打刻に本人が気付けるよう備考にバッジを出す）
   const kioskByDate = new Map<string, KioskPunchInfo[]>();
+  // 承認待ちのQRなし打刻は勤怠に入っていないので、計算・表示用の打刻からは外して件数だけ数える
+  const pendingPunchByDate = new Map<string, number>();
+  const eventDates = new Set<string>();
   for (const e of events) {
+    eventDates.add(e.date);
+    if (e.approval === NO_QR_PENDING) {
+      pendingPunchByDate.set(e.date, (pendingPunchByDate.get(e.date) ?? 0) + 1);
+      continue;
+    }
     const list = eventsByDate.get(e.date) ?? [];
     list.push({ type: e.type as ClockEventType, time: e.time });
     eventsByDate.set(e.date, list);
@@ -195,6 +204,7 @@ export async function GET(request: Request) {
       isToday: date === today,
       hasPendingRequest: pendingDates.has(date),
       kioskPunches: kioskByDate.get(date) ?? [],
+      pendingPunchCount: pendingPunchByDate.get(date) ?? 0,
       error: awaitingOut ? null : (calc?.error ?? null),
     });
   }

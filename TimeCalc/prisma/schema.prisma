@@ -150,11 +150,16 @@ model ClockEvent {
   department     Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   via            String      @default("SELF") // "SELF"(本人の端末) | "KIOSK"(店舗タブレットでのスマホ忘れ打刻)
   photoKey       String? // KIOSK打刻時の撮影写真の保存キー（写真の保存に失敗した場合はnull）
+  // QRが読めないとき（停電・店舗PCの停止など）の打刻の承認状態。
+  // null=通常の打刻 / "PENDING"=QRなし打刻で承認待ち（勤怠の計算に入れない）/ "APPROVED"=承認済みのQRなし打刻
+  // 却下された打刻は削除し、AttendanceLog に記録する
+  approval       String?
   createdAt      DateTime    @default(now())
 
   @@index([userId, date])
   @@index([userId, timestamp])
   @@index([departmentId])
+  @@index([approval])
 }
 
 // CSV取込履歴

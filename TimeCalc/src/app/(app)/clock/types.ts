@@ -13,6 +13,8 @@ export interface PunchState {
   lateMinutes: number;
   /** 打刻したイベントID（後から理由を追記する用） */
   eventId: string | null;
+  /** QRなし打刻のため、管理者の承認後に勤怠へ反映される */
+  needsApproval: boolean;
 }
 
 export interface AutoPunchState {
@@ -54,6 +56,8 @@ export interface ClockStatusResponse {
     corrected: boolean;
     /** 修正で取り消された打刻（「未出勤」「未退勤」に直した日の出退勤打刻） */
     cancelled: boolean;
+    /** QRなし打刻の承認状態（null=通常の打刻） */
+    approval: "PENDING" | "APPROVED" | null;
   }[];
   qrKind: "attend" | "outing" | null;
   requestedDeptId: string | null;

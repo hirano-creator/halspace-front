@@ -12,7 +12,7 @@ export interface AttendanceEditState {
 export interface AttendanceLogRow {
   id: string;
   date: string;
-  action: string; // "EDIT" | "DELETE" | "APPROVE" | "REJECT"
+  action: string; // "EDIT" | "DELETE" | "APPROVE" | "REJECT" | "PUNCH_APPROVE" | "PUNCH_REJECT"
   before: string | null;
   after: string | null;
   note: string | null;

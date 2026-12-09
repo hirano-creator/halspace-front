@@ -80,6 +80,8 @@ export interface MyDailyRow {
   hasPendingRequest: boolean;
   /** スマホを忘れて店舗の端末で打刻したもの（写真つき）。なければ空配列 */
   kioskPunches: KioskPunchInfo[];
+  /** 承認待ちのQRなし打刻の件数（承認されるまで勤怠に入らない） */
+  pendingPunchCount: number;
   error: string | null;
 }
 
@@ -501,6 +503,7 @@ export function MyAttendanceTable({
         {row.earlyLeaveMinutes > 0 && <Badge tone="amber">早退</Badge>}
         {row.hasPendingRequest && <Badge tone="purple">申請中</Badge>}
         <KioskPhotoBadge punches={row.kioskPunches} dateLabel={row.dayLabel} />
+                    {row.pendingPunchCount > 0 && <Badge tone="amber">QRなし打刻 承認待ち</Badge>}
         {row.isToday && !row.hasRecord && !row.isOpen && (
           <span className="text-xs text-muted">本日</span>
         )}
@@ -662,6 +665,7 @@ export function MyAttendanceTable({
                     {row.earlyLeaveMinutes > 0 && <Badge tone="amber">早退</Badge>}
                     {row.hasPendingRequest && <Badge tone="purple">申請中</Badge>}
                     <KioskPhotoBadge punches={row.kioskPunches} dateLabel={row.dayLabel} />
+                    {row.pendingPunchCount > 0 && <Badge tone="amber">QRなし打刻 承認待ち</Badge>}
                     <span>{[row.lateReason, row.earlyLeaveReason].filter(Boolean).join(" / ")}</span>
                   </span>
                 </td>

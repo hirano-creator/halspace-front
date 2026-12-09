@@ -16,6 +16,7 @@ const initialState: PunchState = {
   punchedTime: null,
   lateMinutes: 0,
   eventId: null,
+  needsApproval: false,
 };
 
 const initialReasonState: ReasonState = { error: null, success: false };
@@ -81,6 +82,7 @@ export function ClockButtons({
   canClockOut,
   canOutStart,
   canOutEnd,
+  noQr = false,
   onPunched,
 }: {
   departmentId: string | null;
@@ -93,6 +95,8 @@ export function ClockButtons({
   canClockOut: boolean;
   canOutStart: boolean;
   canOutEnd: boolean;
+  /** QRが読めないときの打刻（承認待ちで記録される） */
+  noQr?: boolean;
   /** 打刻成功後に呼ぶ（現在状態・タイムライン再取得のトリガー用） */
   onPunched?: () => void;
 }) {
@@ -151,6 +155,7 @@ export function ClockButtons({
         {departmentId && <input type="hidden" name="departmentId" value={departmentId} />}
         {token && <input type="hidden" name="token" value={token} />}
         {kind && <input type="hidden" name="kind" value={kind} />}
+        {noQr && <input type="hidden" name="noQr" value="on" />}
 
         <div className="grid grid-cols-2 gap-3">
           {mode !== "outing" && (
@@ -229,6 +234,9 @@ export function ClockButtons({
               {state.punchedTime}
             </span>
             を記録しました
+            {state.needsApproval && (
+              <span className="mt-1 block text-xs">管理者・店長の承認後に勤怠へ反映されます</span>
+            )}
           </p>
         )}
       </form>

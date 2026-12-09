@@ -30,8 +30,20 @@ function formatLogChange(before: string | null, after: string | null): string {
       return "?";
     }
   };
+  // QRなし打刻の却下など、勤怠そのものは変わらない記録
+  if (!before && !after) return "";
   return `${fmt(before)} → ${fmt(after)}`;
 }
+
+/** 修正履歴の種類ごとの表示 */
+const LOG_ACTIONS: Record<string, { label: string; tone: "gray" | "green" | "red" }> = {
+  EDIT: { label: "修正", tone: "gray" },
+  DELETE: { label: "削除", tone: "red" },
+  APPROVE: { label: "申請承認", tone: "green" },
+  REJECT: { label: "申請却下", tone: "red" },
+  PUNCH_APPROVE: { label: "QRなし打刻承認", tone: "green" },
+  PUNCH_REJECT: { label: "QRなし打刻却下", tone: "red" },
+};
 
 export default function EmployeeDetailPage() {
   const { status: authStatus } = useRequireAuth();
@@ -209,22 +221,8 @@ export default function EmployeeDetailPage() {
             {data.logs.map((log) => (
               <li key={log.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
                 <span className="font-medium">{log.date}</span>
-                <Badge
-                  tone={
-                    log.action === "DELETE" || log.action === "REJECT"
-                      ? "red"
-                      : log.action === "APPROVE"
-                        ? "green"
-                        : "gray"
-                  }
-                >
-                  {log.action === "EDIT"
-                    ? "修正"
-                    : log.action === "DELETE"
-                      ? "削除"
-                      : log.action === "APPROVE"
-                        ? "申請承認"
-                        : "申請却下"}
+                <Badge tone={LOG_ACTIONS[log.action]?.tone ?? "gray"}>
+                  {LOG_ACTIONS[log.action]?.label ?? log.action}
                 </Badge>
                 <span className="font-mono text-xs tabular-nums text-muted">
                   {formatLogChange(log.before, log.after)}

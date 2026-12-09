@@ -76,6 +76,7 @@ export async function GET(request: Request) {
       reason: e.reason,
       corrected: e.corrected,
       cancelled: e.cancelled,
+      approval: e.approval,
     })),
     qrKind,
     requestedDeptId,

@@ -3,6 +3,7 @@
 
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { NO_QR_PENDING } from "@/lib/attendance/clock-service";
 import { requireApiUser } from "@/lib/auth/api-guard";
 import { canEditOthersAttendance, canViewEmployee } from "@/lib/auth/guard";
 import { toRole } from "@/lib/auth/roles";
@@ -100,7 +101,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const eventsByDate = new Map<string, { type: ClockEventType; time: string }[]>();
   // スマホを忘れて店舗の端末で打刻したもの（写真つき）。日別行のバッジと写真確認に使う
   const kioskByDate = new Map<string, KioskPunchInfo[]>();
+  // 承認待ちのQRなし打刻は勤怠に入っていないので、計算・表示用の打刻からは外して件数だけ数える
+  const pendingPunchByDate = new Map<string, number>();
+  const eventDates = new Set<string>();
   for (const e of events) {
+    eventDates.add(e.date);
+    if (e.approval === NO_QR_PENDING) {
+      pendingPunchByDate.set(e.date, (pendingPunchByDate.get(e.date) ?? 0) + 1);
+      continue;
+    }
     const list = eventsByDate.get(e.date) ?? [];
     list.push({ type: e.type as ClockEventType, time: e.time });
     eventsByDate.set(e.date, list);
@@ -205,8 +214,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
     rows.push({
       attendanceId: record?.id ?? null,
-      hasClockEvents: dayEvents.length > 0,
+      hasClockEvents: eventDates.has(date),
       kioskPunches: kioskByDate.get(date) ?? [],
+      pendingPunchCount: pendingPunchByDate.get(date) ?? 0,
       date,
       dayLabel: `${m}/${d}(${WEEKDAYS[weekday]})`,
       isWeekend: weekday === 0 || weekday === 6,

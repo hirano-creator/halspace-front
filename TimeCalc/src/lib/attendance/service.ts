@@ -9,6 +9,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import { calcDaily, calcDailyPay, calcWeekly, calcWeeklyPay, summarize, summarizeWeeks } from "./calculator";
 import { dailyDeductionMinutes, resolveOuting } from "./deduction";
 import type { ClockEventType, RawClockEvent } from "./clock";
+import { countedClockEventWhere } from "./clock-service";
 import type {
   DailyCalcResult,
   DailyPay,
@@ -158,7 +159,12 @@ export async function getMonthlyAttendance(
   const eventsByUserDate = new Map<string, RawClockEvent[]>();
   if (clockUserIds.length > 0) {
     const events = await prisma.clockEvent.findMany({
-      where: { userId: { in: clockUserIds }, date: { gte: fetchStart, lte: fetchEnd } },
+      where: {
+        userId: { in: clockUserIds },
+        date: { gte: fetchStart, lte: fetchEnd },
+        // 承認待ちのQRなし打刻は、承認されるまで外出時間にも入れない
+        ...countedClockEventWhere,
+      },
       orderBy: { timestamp: "asc" },
     });
     for (const e of events) {

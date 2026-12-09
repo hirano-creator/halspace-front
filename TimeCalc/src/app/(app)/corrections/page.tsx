@@ -7,6 +7,7 @@ import { useRequireAuth } from "@/lib/auth/client";
 import { apiFetchJson } from "@/lib/auth/api-fetch";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { ReviewList } from "./review-list";
+import { PunchReviewList } from "./punch-review-list";
 import type { CorrectionsPageResponse } from "./types";
 
 export default function CorrectionsPage() {
@@ -45,6 +46,20 @@ export default function CorrectionsPage() {
         title="修正申請"
         description="押し忘れ・誤打刻の修正申請を承認すると勤怠に反映されます（修正履歴が残ります）"
       />
+
+      {/* 停電・店舗PCの停止などでQRが読めなかったときの打刻。ふだんは0件なので、あるときだけ出す */}
+      {data.pendingPunches.length > 0 && (
+        <Card className="mb-6 border-amber-200">
+          <h2 className="text-sm font-semibold text-muted">
+            QRなし打刻の承認待ち（{data.pendingPunches.length}件）
+          </h2>
+          <p className="mb-3 mt-1 text-xs text-muted">
+            店舗のQRコードが読めなかったときに、スタッフが自分のスマホから押した打刻です。
+            承認すると勤怠に反映されます。却下すると打刻は取り消されます（修正履歴に残ります）。
+          </p>
+          <PunchReviewList rows={data.pendingPunches} onResolved={refetch} />
+        </Card>
+      )}
 
       <Card>
         <h2 className="mb-3 text-sm font-semibold text-muted">承認待ち（{data.pending.length}件）</h2>

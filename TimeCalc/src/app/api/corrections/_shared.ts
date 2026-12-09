@@ -3,7 +3,9 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiUser } from "@/lib/auth/api-guard";
-import { canEditOthersAttendance, canViewEmployee } from "@/lib/auth/guard";
+import { attendanceScope, canEditOthersAttendance, canViewEmployee } from "@/lib/auth/guard";
+import { visibleUsersWhere } from "@/lib/attendance/service";
+import type { Prisma } from "@/generated/prisma/client";
 import type { SessionUser } from "@/lib/auth/session";
 import { toJst } from "@/lib/utils/time";
 
@@ -11,6 +13,15 @@ export function formatDateTime(d: Date): string {
   // UTC保存の日時を JST で表示する（サーバーのTZに依存しない）
   const j = toJst(d);
   return `${j.getUTCFullYear()}/${j.getUTCMonth() + 1}/${j.getUTCDate()} ${String(j.getUTCHours()).padStart(2, "0")}:${String(j.getUTCMinutes()).padStart(2, "0")}`;
+}
+
+/**
+ * QRなし打刻の承認一覧に出す社員の条件（担当範囲の社員。自分の打刻は全社を見られる管理者だけ含める）。
+ * 判定は clock-events/_shared.ts の canReviewPunch と揃えている。
+ */
+export function pendingPunchUserWhere(viewer: SessionUser): Prisma.UserWhereInput {
+  const visible = visibleUsersWhere(viewer);
+  return attendanceScope(viewer) === "all" ? visible : { AND: [visible, { id: { not: viewer.id } }] };
 }
 
 /** 申請を取得し、レビュー可能か検証する（店長は自部署のみ・会社権限者は自社のみ） */

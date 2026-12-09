@@ -26,6 +26,19 @@ export type { TimelineEntry };
  */
 export type ClockDb = Prisma.TransactionClient;
 
+/**
+ * 勤怠の計算に入れる打刻の条件（承認待ちの「QRなし打刻」を除く）。
+ * `approval: { not: "PENDING" }` だと SQL の NULL 比較で通常の打刻（approval=null）まで
+ * 落ちてしまうため、OR で明示する。
+ */
+export const countedClockEventWhere = {
+  OR: [{ approval: null }, { approval: "APPROVED" }],
+} satisfies Prisma.ClockEventWhereInput;
+
+/** QRなし打刻の承認状態 */
+export const NO_QR_PENDING = "PENDING";
+export const NO_QR_APPROVED = "APPROVED";
+
 export interface ClockStatus {
   /** 直近の打刻種別（当日の打刻がなければ null） */
   lastEventType: ClockEventType | null;
@@ -156,25 +169,51 @@ export async function getTodayTimeline(userId: string, date: string = todayStrin
 /**
  * 指定日のタイムラインを、確定している勤怠（Attendance）の修正内容を反映して返す。
  * 反映ルールは applyAttendanceToTimeline を参照。
+ *
+ * 承認待ちのQRなし打刻は勤怠に入っていないため修正の反映対象から外し、
+ * 「承認待ち」の印をつけて時刻順に差し込む。
  */
 export async function getTimelineWithCorrections(
   userId: string,
   date: string = todayString(),
-): Promise<TimelineEntry[]> {
+): Promise<(TimelineEntry & { approval: "PENDING" | "APPROVED" | null })[]> {
   const [events, attendance] = await Promise.all([
     getTodayTimeline(userId, date),
     prisma.attendance.findUnique({ where: { userId_date: { userId, date } } }),
   ]);
 
-  return applyAttendanceToTimeline(
-    events.map((e) => ({
+  const approvalById = new Map(events.map((e) => [e.id, toApproval(e.approval)]));
+  const counted = events.filter((e) => e.approval !== NO_QR_PENDING);
+  const pending = events.filter((e) => e.approval === NO_QR_PENDING);
+
+  const applied = applyAttendanceToTimeline(
+    counted.map((e) => ({
       id: e.id,
       type: e.type as ClockEventType,
       time: e.time,
       reason: e.reason,
     })),
     attendance,
-  );
+  ).map((e) => ({ ...e, approval: approvalById.get(e.id) ?? null }));
+
+  if (pending.length === 0) return applied;
+
+  const pendingEntries = pending.map((e) => ({
+    id: e.id,
+    type: e.type as ClockEventType,
+    time: e.time,
+    reason: e.reason,
+    corrected: false,
+    cancelled: false,
+    approval: "PENDING" as const,
+  }));
+  // 同時刻は元の並び（打刻順）を保つ安定ソート
+  return [...applied, ...pendingEntries].sort((a, b) => a.time.localeCompare(b.time));
+}
+
+/** DB の approval 値を型付きの値にそろえる（想定外の値は通常の打刻扱い） */
+export function toApproval(value: string | null): "PENDING" | "APPROVED" | null {
+  return value === NO_QR_PENDING || value === NO_QR_APPROVED ? value : null;
 }
 
 /** deriveAndSaveAttendance の計算部分（DB書き込みなし）。再計算バッチのプレビューにも使う */
@@ -198,7 +237,11 @@ export async function computeDerivedAttendance(
   // トランザクション内で呼ばれたときは勤務ルールの読み取りも同じ tx で行う
   // （別接続で読むと、プールが埋まった際に tx 同士が互いの接続待ちで詰まる）
   const [events, user, allRules, attendance] = await Promise.all([
-    db.clockEvent.findMany({ where: { userId, date }, orderBy: { timestamp: "asc" } }),
+    // 承認待ちのQRなし打刻は、承認されるまで勤怠に入れない
+    db.clockEvent.findMany({
+      where: { userId, date, ...countedClockEventWhere },
+      orderBy: { timestamp: "asc" },
+    }),
     db.user.findUnique({ where: { id: userId }, include: { department: true } }),
     getAllWorkRules(db),
     db.attendance.findUnique({ where: { userId_date: { userId, date } } }),

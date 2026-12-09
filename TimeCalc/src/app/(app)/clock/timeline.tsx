@@ -9,6 +9,8 @@ interface TimelineEvent {
   corrected?: boolean;
   /** 修正で取り消された打刻（「未出勤」「未退勤」に直した日の出退勤打刻） */
   cancelled?: boolean;
+  /** QRなし打刻の承認状態（null=通常の打刻） */
+  approval?: "PENDING" | "APPROVED" | null;
 }
 
 const TYPE_STYLES: Record<string, { label: string; className: string }> = {
@@ -49,6 +51,16 @@ export function Timeline({ events }: { events: TimelineEvent[] }) {
                   修正済み
                 </span>
               )
+            )}
+            {e.approval === "PENDING" && (
+              <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">
+                QRなし・承認待ち
+              </span>
+            )}
+            {e.approval === "APPROVED" && (
+              <span className="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-xs text-muted">
+                QRなし・承認済み
+              </span>
             )}
             {e.reason && <span className="truncate text-xs text-muted">{e.reason}</span>}
           </li>

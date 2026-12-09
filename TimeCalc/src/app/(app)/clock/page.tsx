@@ -39,6 +39,56 @@ function formatUnclosedDate(date: string) {
   return `${m}/${d}(${weekday})`;
 }
 
+/**
+ * QRが読めないとき（停電・店舗PCの停止など）の打刻。
+ * 押した時刻で記録し、管理者・店長の承認後に勤怠へ反映される。普段は閉じておく。
+ */
+function NoQrPunch({ status, onPunched }: { status: ClockStatusResponse["status"]; onPunched: () => void }) {
+  const [open, setOpen] = useState(false);
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="w-full text-center text-xs text-muted underline underline-offset-2 hover:text-foreground"
+      >
+        QRコードが読めないとき（停電・店舗の画面が消えている など）
+      </button>
+    );
+  }
+
+  return (
+    <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3">
+      <div className="text-sm text-amber-900">
+        <p className="font-semibold">QRなしで打刻する</p>
+        <p className="mt-1 text-xs leading-relaxed">
+          押した時刻で記録し、<span className="font-semibold">管理者・店長の承認後</span>
+          に勤怠へ反映されます。QRコードが読めるときは、いつもどおりQRで打刻してください。
+        </p>
+      </div>
+      <ClockButtons
+        departmentId={null}
+        token={null}
+        mode="full"
+        noQr
+        canClockIn={status.canClockIn}
+        canClockOut={status.canClockOut}
+        canOutStart={status.canOutStart}
+        canOutEnd={status.canOutEnd}
+        onPunched={onPunched}
+      />
+      <button
+        type="button"
+        onClick={() => setOpen(false)}
+        className="w-full text-center text-xs text-muted hover:underline"
+      >
+        閉じる
+      </button>
+    </div>
+  );
+}
+
 export default function ClockPage() {
   const { status: authStatus } = useRequireAuth();
   const searchParams = useSearchParams();
@@ -161,6 +211,11 @@ export default function ClockPage() {
           <Link href="/clock/scan" className={`${buttonSecondaryClass} w-full`}>
             📷 QRコードを読み取る
           </Link>
+        )}
+
+        {/* QR必須の設定のスタッフが、QRを読めずに打刻画面を開いたときの逃げ道 */}
+        {data.clockMode !== "free" && (data.needsGuidance || data.qrTokenError) && (
+          <NoQrPunch status={data.status} onPunched={refetch} />
         )}
       </Card>
 
