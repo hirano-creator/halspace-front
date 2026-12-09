@@ -2233,6 +2233,8 @@ function renderChat() {
       ? (imgUrls[0] ? imgTag(imgUrls[0], blobUrls[0]) : '')
       : `<div class="chat-img-grid">${imgUrls.map((u, i) => imgTag(u, blobUrls[i], true)).join('')}</div>`;
     const textHtml = c.body ? `<div>${escapeHtml(c.body)}</div>` : '';
+    // 画像以外の添付（PDF・TIF など）。タップで開く・保存する（chat-reply.js）
+    const filesHtml = chatFilesHtml(c.files);
     // 引用返信の引用元。タップで元のコメントまでスクロールする（chat-reply.js）
     const quoteHtml = c.quote
       ? `<div class="chat-quote" data-quote="${c.quote.id ?? ''}" role="button" title="元のメッセージへ移動">
@@ -2265,12 +2267,13 @@ function renderChat() {
       ? `<div class="chat-bubble chat-bubble-editing">
           <textarea class="chat-edit-textarea" data-edit-input rows="2">${escapeTextValue(editingDraft)}</textarea>
           ${imgHtml}
+          ${filesHtml}
           <div class="chat-edit-actions">
             <button class="chat-edit-cancel" data-edit-cancel>キャンセル</button>
             <button class="chat-edit-save" data-edit-save>保存</button>
           </div>
          </div>`
-      : `<div class="chat-bubble">${quoteHtml}${textHtml}${imgHtml}</div>`;
+      : `<div class="chat-bubble">${quoteHtml}${textHtml}${imgHtml}${filesHtml}</div>`;
 
     return `${divider}
     <div class="chat-msg${isMine?' mine':''}" data-id="${c.id}">
@@ -2403,7 +2406,9 @@ function startReply(commentId) {
   replyTo = target;
   const name = Number(target.user_id) === Number(user.id) ? 'あなた' : (target.user_name ?? target.user ?? '');
   document.getElementById('chatReplyName').textContent = `${name} に返信`;
-  document.getElementById('chatReplyBody').textContent = (target.body || '［画像］').replace(/\n/g, ' ').slice(0, 60);
+  const hasImg = !!(target.images?.length || target.image_path || target.image);
+  const label = target.body || (target.files?.length && !hasImg ? `［ファイル］${target.files[0].name}` : '［画像］');
+  document.getElementById('chatReplyBody').textContent = label.replace(/\n/g, ' ').slice(0, 60);
 
   /* サムネは一覧で読み込み済みの画像をそのまま使う（未ロードなら出さない） */
   const loaded = document.querySelector(`#chatMessages [data-id="${commentId}"] .chat-bubble img[src]:not(.chat-quote-img)`);
@@ -2447,7 +2452,7 @@ async function saveEditComment() {
 
   const body = (editingDraft ?? '').trim();
   const hasImage = !!(target.image_path || target.image || target._blobUrl
-    || target.images?.length || target._blobUrls?.length);
+    || target.images?.length || target._blobUrls?.length || target.files?.length);
   if (!body && !hasImage) { showToast('本文を入力してください', 'error'); return; }
   if (body === (target.body ?? '')) { cancelEditComment(); return; }
 
@@ -2509,10 +2514,10 @@ function renderImagePreview() {
   const area = document.getElementById('imagePreviewArea');
   if (!pendingImages.length) { area.style.display = 'none'; area.innerHTML = ''; return; }
   area.style.display = '';
-  area.innerHTML = pendingImages.map((img, i) => `
+  area.innerHTML = pendingImages.map((img, i) => img.dataUrl === null ? chatPendingFileHtml(img.file, i) : `
     <span class="img-preview-chip">
       <img src="${img.dataUrl}" alt="">
-      <span style="max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${img.name}</span>
+      <span style="max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${chatEsc(img.name)}</span>
       <button data-rm="${i}" title="削除"><i class="fa-solid fa-xmark"></i></button>
     </span>`).join('');
   area.querySelectorAll('[data-rm]').forEach(btn => {
@@ -2523,18 +2528,42 @@ function renderImagePreview() {
   });
 }
 
-document.getElementById('chatImageInput').addEventListener('change', e => {
-  Array.from(e.target.files).forEach(f => {
-    if (!f.type.startsWith('image/')) return;
+/* 画像ボタン・クリップボタンのどちらから選んでも同じ添付予定に入る（PDF・TIF なども可）。
+   画像はサムネを出し、それ以外（dataUrl なし）はファイル名のチップで出す */
+function addChatAttachments(files) {
+  for (const f of files) {
+    const err = chatAttachError(f, pendingImages.map(p => p.file));
+    if (err) { showToast(err, 'danger'); continue; }
+    if (!isChatInlineImage(f)) {
+      pendingImages.push({ dataUrl: null, name: f.name, file: f });
+      continue;
+    }
+    const entry = { dataUrl: '', name: f.name, file: f };
+    pendingImages.push(entry);   // 並び順と上限の数え方を選んだ順に揃えるため先に入れる
     const reader = new FileReader();
-    reader.onload = ev => {
-      pendingImages.push({ dataUrl: ev.target.result, name: f.name, file: f });
-      renderImagePreview();
-    };
+    reader.onload = ev => { entry.dataUrl = ev.target.result; renderImagePreview(); };
     reader.readAsDataURL(f);
-  });
+  }
+  renderImagePreview();
+}
+['chatImageInput', 'chatFileInput'].forEach(id => document.getElementById(id).addEventListener('change', e => {
+  addChatAttachments(Array.from(e.target.files ?? []));
   e.target.value = '';
-});
+}));
+
+/* PC: 入力欄へのドラッグ＆ドロップでも添付できる */
+{
+  const row = document.querySelector('.chat-input-row');
+  row.addEventListener('dragover', e => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
+  row.addEventListener('drop', e => {
+    if (!e.dataTransfer?.files?.length) return;
+    e.preventDefault();
+    addChatAttachments(Array.from(e.dataTransfer.files));
+  });
+}
+
+/* 添付ファイル（PDF など）のタップで開く・保存する（chat-reply.js） */
+initChatFiles(document.getElementById('chatMessages'), msg => showToast(msg, 'danger'));
 
 async function submitComment(body, imageFiles, channel) {
   const ch = channel || currentChannel;
@@ -2548,8 +2577,10 @@ async function submitComment(body, imageFiles, channel) {
   try {
     const data = await apiFetchForm(`/projects/${projId}/comments`, fd);
     // 投稿直後は Blob URL を使って即表示（再描画後も認証エンドポイントに差し替え）
-    if (files.length && data.comment.images?.length) {
-      data.comment._blobUrls = files.map(f => URL.createObjectURL(f));
+    // 画像以外の添付は images に入らないので、画像だけで並びを合わせる
+    const imgFiles = files.filter(isChatInlineImage);
+    if (imgFiles.length && data.comment.images?.length === imgFiles.length) {
+      data.comment._blobUrls = imgFiles.map(f => URL.createObjectURL(f));
     }
     comments.push(data.comment);
     clearReply();

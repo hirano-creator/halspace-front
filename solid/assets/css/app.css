@@ -2979,4 +2979,29 @@ body.cr-resizing { cursor: col-resize; user-select: none; }
 @media (max-width: 768px) {
   .news-bell { width: 34px; height: 34px; font-size: 14px; }
   .news-pop { position: fixed; top: 56px; left: 12px; right: 12px; width: auto; max-width: none; }
+/* ===== チャットの添付ファイル（PDF・TIF など画像以外。chat.html / project-detail.html 共通、chat-reply.js） ===== */
+.msg-files { display: flex; flex-direction: column; gap: 6px; margin-top: 7px; }
+.msg-file {
+  display: flex; align-items: center; gap: 10px; width: 260px; max-width: 100%;
+  padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border);
+  background: var(--white); color: var(--dark); text-align: left; cursor: pointer; font: inherit;
+  transition: border-color var(--trans), background var(--trans);
+}
+.msg-file:hover { border-color: var(--blue); background: #f7fbff; }
+.msg-file > .fa-solid:first-child { font-size: 22px; color: #6b7a8c; flex-shrink: 0; }
+.msg-file .fa-file-pdf { color: #e0463a !important; }
+.msg-file .fa-file-excel { color: #1f7a45 !important; }
+.msg-file .fa-file-word { color: #2b5fb8 !important; }
+.msg-file .fa-file-powerpoint { color: #c8502a !important; }
+.msg-file-t { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.msg-file-t b { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg-file-t small { font-size: 10.5px; color: var(--muted); }
+.msg-file-go { font-size: 12px; color: var(--muted); flex-shrink: 0; }
+.msg-file.loading { opacity: .55; cursor: progress; }
+/* 添付予定（送信前）のチップ */
+.msg-file.pending { width: 220px; cursor: default; padding: 6px 8px; }
+.msg-file.pending:hover { border-color: var(--border); background: var(--white); }
+.msg-file.pending button {
+  position: static; width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0;
+  background: var(--bg); color: var(--muted); font-size: 10px; display: grid; place-items: center; border: none; cursor: pointer;
 }
