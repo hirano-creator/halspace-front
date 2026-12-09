@@ -46,14 +46,14 @@ window.SS = window.SS || {};
   SS.loadUI = userId => {
     uiKey = 'ss_ui_v1_' + userId;   // 端末の表示の好みだけ（どのカレンダーを開いていたか等）。データは置かない
     try { Object.assign(S, JSON.parse(localStorage.getItem(uiKey) || '{}')); } catch (e) { }
-    if (!['month', 'week', 'day'].includes(S.view)) S.view = 'week';
+    if (!['month', 'week', 'day', 'list', 'people'].includes(S.view)) S.view = 'week';
   };
   SS.saveUI = () => { if (!uiKey) return; try { const o = {}; KEEP.forEach(k => o[k] = S[k]); localStorage.setItem(uiKey, JSON.stringify(o)); } catch (e) { } };
   SS.view = () => S.view;
   SS.isMobile = () => window.matchMedia('(max-width: 860px)').matches;
 
   /* ---------- データ ---------- */
-  const D = SS.D = { me: null, company: null, members: [], departments: [], sites: [], calendars: [], events: [], range: null };
+  const D = SS.D = { me: null, company: null, members: [], departments: [], sites: [], calendars: [], holidays: [], events: [], range: null };
 
   const FIXED = [
     { id: 'shared', type: 'shared', name: '共有カレンダー', color: 'green', icon: 'users', desc: '社員の予定は基本ここに集まります（個人の予定にしたものを除く）。' },
@@ -88,6 +88,7 @@ window.SS = window.SS || {};
     const b = await SS.api('GET', '/schedule/bootstrap');
     D.me = b.me; D.company = b.company; D.members = b.members; D.departments = b.departments; D.sites = b.sites;
     D.calendars = FIXED.concat(b.calendars.map(calFromApi));
+    D.holidays = b.holidays || []; SS.indexHolidays();
   };
 
   /* 表示中の月を含む範囲（前後 1 週間の余裕つき・56 日）。月・週・日・小さな月カレンダーのどれでも足りる */
@@ -141,11 +142,12 @@ window.SS = window.SS || {};
 
   /* 管理メニュー（権限ごと）。部署管理者は部署・拠点を見るだけ（変更は企業管理者） */
   SS.navItems = () => {
-    if (SS.isAdmin()) return [['calmanage', 'カレンダー管理', 'layers'], ['departments', '部署・拠点', 'building'], ['members', '社員の所属', 'users']];
+    if (SS.isAdmin()) return [['calmanage', 'カレンダー管理', 'layers'], ['departments', '部署・拠点', 'building'], ['members', '社員の所属', 'users'], ['holidays', '会社の休日', 'flag']];
     if (D.me.is_dept_manager) return [['departments', '部署・拠点', 'building']];
     return [];
   };
   SS.screenTitle = () => {
+    if (S.screen === 'calendar' && S.view === 'people') return 'メンバー';   // 人ごとの表示はカレンダーの選択に関係しない
     if (S.screen === 'calendar') return S.cal === 'all' ? '全体表示' : (SS.cal(S.cal) || {}).name || '';
     const n = SS.navItems().find(x => x[0] === S.screen); return n ? n[1] : '';
   };
@@ -201,6 +203,22 @@ window.SS = window.SS || {};
       if (!match(ev, sel, raw)) return;
       if (q && !((ev.title + ' ' + ev.place + ' ' + (ev.assignee ? SS.emp(ev.assignee).name : '')).toLowerCase().includes(q))) return;
       out = out.concat(occurrences(ev, from, to));
+    });
+    return out.sort((a, b) => (a.start + (a.allDay ? '00:00' : a.st)).localeCompare(b.start + (b.allDay ? '00:00' : b.st)));
+  };
+  /* 人ごとの横並び（メンバー表示）。左のカレンダーのチェックは効かせない（人を見る画面のため）。検索は効かせる。
+     - 個人の予定 → 登録した人の行（他人の分は API が共有のものだけ返す。予定ありのみは「予定あり」のまま）
+     - 業務別カレンダーの予定 → 担当者の行（メニューに出ているカレンダーだけ）
+     返す回には who（どの人の行か）を付ける */
+  SS.queryPeople = (from, to) => {
+    const q = S.q.trim().toLowerCase(), shown = new Set(SS.calList().map(c => c.id));
+    let out = [];
+    D.events.forEach(ev => {
+      let who;
+      if (ev.cal === 'personal') { if (ev.owner !== D.me.id && !ev.shared) return; who = ev.owner; }
+      else { if (!ev.assignee || !shown.has(ev.cal)) return; who = ev.assignee; }
+      if (q && !((ev.title + ' ' + ev.place).toLowerCase().includes(q))) return;
+      out = out.concat(occurrences(ev, from, to).map(o => Object.assign(o, { who })));
     });
     return out.sort((a, b) => (a.start + (a.allDay ? '00:00' : a.st)).localeCompare(b.start + (b.allDay ? '00:00' : b.st)));
   };
@@ -282,6 +300,19 @@ window.SS = window.SS || {};
     if (m) Object.assign(m, { department_id: r.member.department_id, site_id: r.member.site_id, is_dept_manager: r.member.is_dept_manager });
     if (userId === D.me.id) Object.assign(D.me, { department_id: r.member.department_id, site_id: r.member.site_id, is_dept_manager: r.member.is_dept_manager });
     return r.member;
+  };
+
+  /* 会社の休日（管理者のみ。API 側でも確認している）。期間で登録すると同じ日は上書きされる */
+  const putHolidays = list => {
+    const ids = new Set(list.map(x => x.id)), dates = new Set(list.map(x => x.date));
+    D.holidays = D.holidays.filter(x => !ids.has(x.id) && !dates.has(x.date)).concat(list).sort((a, b) => a.date.localeCompare(b.date));
+    SS.indexHolidays();
+  };
+  SS.saveHolidays = async body => { const r = await SS.api('POST', '/schedule/holidays', body); putHolidays(r.holidays); return r.holidays; };
+  SS.updateHoliday = async (id, body) => { const r = await SS.api('PUT', '/schedule/holidays/' + id, body); putHolidays([r.holiday]); return r.holiday; };
+  SS.deleteHoliday = async id => {
+    await SS.api('DELETE', '/schedule/holidays/' + id);
+    D.holidays = D.holidays.filter(x => x.id !== id); SS.indexHolidays();
   };
 
   SS.toast = msg => {

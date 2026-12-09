@@ -30,6 +30,7 @@
       if (x + w > innerWidth - 10) x = p.x - w - 14;
       f.style.left = Math.max(10, x) + 'px'; f.style.top = Math.max(10, Math.min(y, innerHeight - hh - 10)) + 'px';
     }
+    keepListScroll();
     syncForm();
     if (focusNew) { focusNew = false; const t = $('q_title') || $('f_title') || $('c_name') || $('o_name'); if (t && !SS.isMobile()) t.focus(); }
     /* 月表示: 1日に出せる予定の段数は表の高さで決まる。描いた高さが前回と違えば、その高さで描き直す（2回目で止まる） */
@@ -37,6 +38,20 @@
     if (mg && !SS.isMobile() && mg.clientHeight > 0 && Math.abs(mg.clientHeight - (SS._mgH || 0)) > 4) { SS._mgH = mg.clientHeight; render(); }
   }
   SS.render = render;
+  /* 一覧表示: 描き直してもスクロール位置を保つ。月を変えたときだけ今日の見出しまで動かす
+     （パソコンは一覧の中、スマホは本体ごと縦に流れる） */
+  function keepListScroll() {
+    const box = SS.isMobile() ? document.querySelector('.b-cal-wrap') : ($('lsScroll') || $('ppScroll'));
+    if (!box || !$('lsScroll') && !$('ppScroll')) return;
+    const key = S.view + ':' + S.date.slice(0, 7);
+    if (SS._lsKey !== key) {
+      SS._lsKey = key; SS._lsTop = 0;
+      const t = $('lsToday');
+      if (t) SS._lsTop = Math.max(0, t.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 4);
+    }
+    box.scrollTop = SS._lsTop || 0;
+    box.addEventListener('scroll', () => { SS._lsTop = box.scrollTop; });
+  }
   /* 裏の読み込みが終わったとき用。入力中なら後回しにする */
   const softRender = () => { if (S.modal || S.quick) pending = true; else render(); };
 
@@ -86,13 +101,14 @@
   }
 
   function draft(d, st, en, allDay) {
-    const me = SS.D.me, custom = !['personal', 'shared', 'all'].includes(S.cal) && SS.canAddTo(S.cal);
+    const me = SS.D.me, custom = S.view !== 'people' && !['personal', 'shared', 'all'].includes(S.cal) && SS.canAddTo(S.cal);
     return {
       id: null, title: '', start: d, end: d, allDay: !!allDay, st: st || '09:00', en: en || '10:00', place: '', owner: me.id, assignee: me.id, deptId: me.department_id,
       memo: '', cal: custom ? S.cal : 'personal', shared: true, scope: 'detail', notify: '10', repeat: 'none', until: '', important: false, color: ''
     };
   }
   const openEvent = (ev, isNew) => { S.modal = { type: 'event', ev, isNew }; S.float = S.quick = null; focusNew = isNew; };
+  const holGroup = id => { const x = SS.D.holidays.find(v => v.id === id); return x && SS.holidayGroups(+x.date.slice(0, 4)).find(g => g.ids.includes(id)); };
   const shiftMonth = n => { const d = SS.parse(S.date); d.setDate(1); d.setMonth(d.getMonth() + n); S.date = SS.iso(d); };
 
   /* 保存ボタンを押せなくして API を呼ぶ（二度押しで二重登録しない） */
@@ -123,14 +139,15 @@
       S.hidden = {}; all.forEach(id => { if (!vis.has(id)) S.hidden[id] = true; });
       S.cal = 'all'; S.selEvent = null;
     },
-    view(a) { S.view = a; SS._scroll = null; },
+    view(a) { S.view = a; SS._scroll = null; SS._lsKey = null; },
     nav(a) {
       const n = +a, v = SS.view();
-      if (v === 'month') shiftMonth(n); else { S.date = SS.addD(S.date, v === 'week' ? 7 * n : n); S.selDate = S.date; }
+      const week = v === 'week' || (v === 'people' && !SS.isMobile());
+      if (v === 'month' || v === 'list') shiftMonth(n); else { S.date = SS.addD(S.date, week ? 7 * n : n); S.selDate = S.date; }
       load();
     },
     mnav(a) { shiftMonth(+a); load(); },
-    today() { S.date = S.selDate = SS.today(); SS._scroll = null; load(); },
+    today() { S.date = S.selDate = SS.today(); SS._scroll = null; SS._lsKey = null; load(); },
     reload() { load(true); return false; },
     day(a, el, e) {
       S.selDate = S.date = a; S.selEvent = null;
@@ -153,6 +170,21 @@
     },
     add() { openEvent(draft(S.selDate), true); S.drawer = false; },
     edit(a) { openEvent(Object.assign({}, SS.ev(a)), false); },
+    /* 複製: 押した回の日付で写しを作り、新しい予定として入力画面を開く。
+       繰り返しは「なし」、登録者は自分。入れられないカレンダーの予定は個人カレンダーへ */
+    dup(a, el) {
+      const base = SS.ev(a); if (!base || SS.masked(base)) return false;
+      const o = SS.occ(base, el.dataset.d, el.dataset.d)[0] || base;
+      const ev = Object.assign({}, o, { id: null, sid: undefined, version: undefined, owner: SS.D.me.id, canEdit: true, masked: false, repeat: 'none', until: '' });
+      if (ev.cal !== 'personal' && !SS.canAddTo(ev.cal)) { ev.cal = 'personal'; ev.shared = true; ev.scope = 'detail'; }
+      openEvent(ev, true); S.modal.dup = true;
+    },
+    /* メンバー表示: 自分の行の空いたマスで、その日の予定をすばやく追加 */
+    ppadd(a, el, e) {
+      const d = el.dataset.d; S.selDate = d; S.selEvent = null;
+      if (SS.isMobile()) { openEvent(draft(d), true); return; }
+      S.quick = { d, st: '09:00', en: '10:00', cal: 'personal', shared: true, x: e.clientX, y: e.clientY }; S.float = null; focusNew = true;
+    },
     quicksave() {
       const q = S.quick, t = $('q_title').value.trim();
       if (!t) { $('q_title').focus(); SS.toast('予定名を入力してください'); return false; }
@@ -191,6 +223,7 @@
           if (m.fn === 'ev') { await SS.deleteEvent(m.arg); S.selEvent = null; SS.toast('予定を削除しました'); }
           else if (m.fn === 'site') { await SS.deleteSite(m.arg); SS.toast('拠点を削除しました'); }
           else if (m.fn === 'dept') { await SS.deleteDept(m.arg); SS.toast('部署を削除しました'); }
+          else if (m.fn === 'holiday') { for (const id of m.arg) await SS.deleteHoliday(id); SS.toast('休日を削除しました'); }   // 並列にしない（§9）
           else { await SS.deleteCalendar(m.arg); SS.toast('カレンダーを削除しました'); }
           S.modal = null; render();
         } catch (e) { fail(e); }
@@ -256,6 +289,45 @@
     },
     askdelsite(a) { const s = D.sites.find(x => x.id === +a); S.modal = { type: 'confirm', msg: `拠点「${s.name}」を削除します。この拠点に属する部署・社員の拠点は空欄になります。よろしいですか？`, fn: 'site', arg: +a }; },
     askdeldept(a) { const d = D.departments.find(x => x.id === +a); S.modal = { type: 'confirm', msg: `部署「${d.name}」を削除します。所属していた社員と予定の部署は空欄になり、この部署の部署管理者も外れます。よろしいですか？`, fn: 'dept', arg: +a }; },
+    /* ---------- 会社の休日 ---------- */
+    hyear(a) { S.hYear = (S.hYear || +SS.today().slice(0, 4)) + +a; },
+    holnew() { const y = S.hYear || +SS.today().slice(0, 4), d = String(y) === SS.today().slice(0, 4) ? SS.today() : y + '-01-01'; S.modal = { type: 'holiday', isNew: true, item: { name: '', from: d, to: d, kind: 'off' } }; focusNew = true; },
+    holedit(a) { const g = holGroup(+a); if (g) { S.modal = { type: 'holiday', isNew: false, item: Object.assign({}, g, { ids: g.ids.slice() }) }; focusNew = true; } },
+    askdelhol(a) {
+      const g = holGroup(+a); if (!g) return;
+      S.modal = { type: 'confirm', msg: `「${g.name}」（${g.from === g.to ? SS.md(g.from) : SS.md(g.from) + '〜' + SS.md(g.to)}）を削除します。よろしいですか？`, fn: 'holiday', arg: g.ids };
+    },
+    holsave() {
+      const m = S.modal, o = m.item, kind = (document.querySelector('[name=h_kind]:checked') || {}).value || 'off';
+      const body = { name: $('h_name').value.trim(), from: $('h_from').value, to: $('h_to').value || $('h_from').value, kind };
+      Object.assign(o, { name: body.name, from: body.from, to: body.to, kind });
+      if (!body.name) { $('h_name').focus(); SS.toast('名前を入力してください'); return false; }
+      if (!body.from) { $('h_from').focus(); SS.toast('開始日を入力してください'); return false; }
+      if (body.to < body.from) { $('h_to').focus(); SS.toast('終了日は開始日より後にしてください'); return false; }
+      m.err = null;
+      withBusy(async () => {
+        try {
+          if (!m.isNew) {
+            /* 期間を縮めたときは、外れた日を消してから登録し直す（1 件ずつ順番に） */
+            const gone = SS.D.holidays.filter(x => o.ids.includes(x.id) && (x.date < body.from || x.date > body.to));
+            for (const x of gone) await SS.deleteHoliday(x.id);
+          }
+          await SS.saveHolidays(body);
+          S.modal = null; S.hYear = +body.from.slice(0, 4);
+          SS.toast('「' + body.name + '」を' + (m.isNew ? '登録' : '保存') + 'しました'); render();
+        } catch (e) { fail(e); }
+      });
+      return false;
+    },
+    hwork(a) {
+      const name = SS.jpHolidays(+a.slice(0, 4))[a] || '';
+      withBusy(async () => {
+        try { await SS.saveHolidays({ from: a, to: a, name: '出勤日', kind: 'work' }); SS.toast(SS.md(a) + '（' + name + '）を出勤日にしました'); }
+        catch (e) { SS.toast(e.message); }
+        render();
+      });
+      return false;
+    },
     deptcal(a) { S.screen = 'calendar'; S.cal = 'shared'; S.fDept = String(a); S.fSite = ''; S.selEvent = null; }
   };
 
