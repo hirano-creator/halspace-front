@@ -161,3 +161,119 @@ body[data-variant="b"] .tev.dragging { cursor: grabbing; }
 @media (min-width: 861px) { .b-top.manage h1, .b-top.manage .loading { display: none; } }
 a.btn { color: inherit; }
 a.btn.primary { color: #fff; }
+
+/* ---------- 2026-12: 祝日と会社の休日・一覧・メンバー・複製 ---------- */
+/* 表示の切り替え: スマホは「メンバー」を「人」と短く出す */
+.only-sp { display: none; }
+@media (max-width: 860px) { .only-pc { display: none; } .only-sp { display: inline; } .b-top .seg button { padding: 0 10px; } }
+
+/* 祝日・会社の休業日は赤い数字（日曜と同じ色）。会社の出勤日は土日・祝日でも赤くしない */
+.mcell.hol .mnum span, .tg-dh.hol .w, .tg-dh.hol .n, .mm-d.hol { color: var(--sun); }
+.mcell.cwork .mnum span, .tg-dh.cwork .w, .tg-dh.cwork .n, .mm-d.cwork { color: var(--text); }
+.mcell.coff:not(.today):not(.sel) { background: #fbf4f4; }
+.mcell.today .mnum span, .tg-dh.today .n, .mm-d.today { color: #fff; }
+.mnum { gap: 4px; padding: 0 4px; min-width: 0; }
+.mnum .hn { font-style: normal; font-size: 11px; color: var(--sun); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mcell.cwork .hn, .tg-dh.cwork .hn, .ls-dh.cwork .hn, .pp-dh.cwork .hn { color: var(--accent); }
+.tg-dh .hn { font-size: 10px; color: var(--sun); max-width: 100%; padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+.tg-dh:has(.hn) { gap: 0; }
+@media (max-width: 860px) {
+  .mnum .hn { display: none; }
+  .tg:not(.one) .tg-dh .hn { display: none; }
+}
+
+/* 一覧表示 */
+.list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0 24px; }
+.ls-day { display: grid; grid-template-columns: 96px minmax(0, 1fr); border-bottom: 1px solid var(--line2); }
+.ls-dh { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 6px; padding: 12px 8px 10px 18px; cursor: pointer; align-self: start; }
+.ls-dh .n { font-size: 22px; font-weight: 400; line-height: 1.1; }
+.ls-dh .w { font-size: 12px; font-weight: 700; color: var(--sub); }
+.ls-dh .hn { flex-basis: 100%; font-size: 11px; color: var(--sun); line-height: 1.3; }
+.ls-dh.wd0 .n, .ls-dh.wd0 .w, .ls-dh.hol .n, .ls-dh.hol .w { color: var(--sun); }
+.ls-dh.wd6 .n, .ls-dh.wd6 .w { color: var(--sat); }
+.ls-dh.cwork .n, .ls-dh.cwork .w { color: var(--text); }
+.ls-dh.today .n { color: var(--accent); font-weight: 700; }
+.ls-dh.today .w { color: var(--accent); }
+.ls-items { padding: 6px 12px 6px 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ls-ev { display: grid; grid-template-columns: 104px 10px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 40px; padding: 6px 10px; border-radius: var(--r); text-align: left; cursor: pointer; }
+.ls-ev:hover { background: var(--hover); }
+.ls-ev.sel { background: var(--accent-pale); }
+.ls-ev .t { font-size: 13px; color: var(--sub); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ls-ev .dot { width: 10px; height: 10px; }
+.ls-ev .n { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; display: flex; flex-direction: column; min-width: 0; }
+.ls-ev .n small { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 400; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ls-ev.busy .n { color: var(--sub); font-weight: 500; }
+.ls-ev .c { font-size: 12px; color: var(--sub); white-space: nowrap; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.ls-none { margin: 0; padding: 10px; font-size: 12px; color: var(--mute); }
+@media (max-width: 860px) {
+  /* スマホは本体ごと縦に流す（月表示と同じ。枠で切り取ると下までスクロールできない） */
+  body[data-variant="b"] .cal-area:has(.list), body[data-variant="b"] .cal-area:has(.people) { flex: none; overflow: visible; }
+  .list { flex: none; overflow: visible; padding-bottom: 90px; }
+  .ls-day { grid-template-columns: 58px minmax(0, 1fr); }
+  .ls-dh { flex-direction: column; align-items: center; gap: 0; padding: 10px 4px; text-align: center; }
+  .ls-dh .hn { font-size: 10px; }
+  .ls-items { padding: 4px 8px 4px 0; }
+  .ls-ev { grid-template-columns: 10px minmax(0, 1fr); grid-template-areas: "d n" ". t" ". c"; gap: 0 10px; padding: 8px; }
+  .ls-ev .dot { grid-area: d; }
+  .ls-ev .n { grid-area: n; }
+  .ls-ev .t { grid-area: t; font-size: 12px; }
+  .ls-ev .c { grid-area: c; max-width: none; }
+}
+
+/* メンバー表示（人ごとの横並び） */
+.people { --ppn: 184px; flex: 1; min-height: 0; overflow: auto; }
+.pp-row { display: grid; border-bottom: 1px solid var(--line2); min-width: 0; }
+.pp-head { position: sticky; top: 0; z-index: 3; background: var(--surface); border-bottom: 1px solid var(--line); }
+.pp-name { position: sticky; left: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; background: var(--surface); border-right: 1px solid var(--line); min-width: 0; }
+.pp-head .pp-name { font-size: 12px; color: var(--sub); }
+.pp-name > span { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.pp-name b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-name b i { font-style: normal; font-weight: 400; color: var(--sub); font-size: 11px; }
+.pp-name small { font-size: 11px; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-row.mine .pp-name { background: #f4faf9; }
+.pp-dh { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 0 4px; padding: 8px 2px 6px; cursor: pointer; border-left: 1px solid var(--line2); min-width: 0; }
+.pp-dh .n { font-size: 18px; line-height: 1.2; }
+.pp-dh .w { font-size: 11px; font-weight: 700; color: var(--sub); }
+.pp-dh .hn { flex-basis: 100%; text-align: center; font-size: 10px; color: var(--sun); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pp-dh.wd0 .n, .pp-dh.wd0 .w, .pp-dh.hol .n, .pp-dh.hol .w { color: var(--sun); }
+.pp-dh.wd6 .n, .pp-dh.wd6 .w { color: var(--sat); }
+.pp-dh.cwork .n, .pp-dh.cwork .w { color: var(--text); }
+.pp-dh.today .n, .pp-dh.today .w { color: var(--accent); font-weight: 700; }
+.pp-dh:hover { background: var(--hover); }
+.pp-c { border-left: 1px solid var(--line2); padding: 4px; display: flex; flex-direction: column; gap: 3px; min-width: 0; min-height: 46px; }
+.pp-c.today { background: #f2faf8; }
+.pp-c.coff { background: #fbf4f4; }
+.pp-c[data-act] { cursor: pointer; }
+.pp-c[data-act]:hover { background: var(--accent-pale); }
+.pp-ev { display: flex; align-items: center; gap: 5px; min-height: 22px; padding: 2px 6px; border-radius: 4px; background: var(--c); color: #fff; font-size: 12px; line-height: 1.25; cursor: pointer; min-width: 0; }
+.pp-ev .t { flex: none; font-size: 11px; opacity: .92; font-variant-numeric: tabular-nums; }
+.pp-ev .n { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pp-ev .imp.mini { background: #fff; color: var(--danger); font-size: 9px; }
+.pp-ev.sel { outline: 2px solid var(--text); outline-offset: 1px; }
+.people.one .pp-ev { font-size: 14px; min-height: 30px; padding: 4px 8px; }
+.people.one .pp-ev .t { font-size: 12px; }
+@media (max-width: 860px) {
+  .people { --ppn: 118px; flex: none; overflow: visible; padding-bottom: 90px; }
+  .pp-head { top: 0; }
+  .pp-name { padding: 8px 6px 8px 10px; gap: 6px; }
+  .pp-name .av { display: none; }
+  .pp-c { min-height: 48px; }
+}
+
+/* 詳細の吹き出し: 編集・複製・削除の3つが並ぶ */
+.d-foot { flex-wrap: wrap; }
+.d-foot .ro { margin-right: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--sub); }
+
+/* 会社の休日（管理画面） */
+.hol-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.hol-row { gap: 12px; }
+.hol-row .hol-d { display: inline-flex; align-items: baseline; gap: 6px; font-weight: 600; white-space: nowrap; }
+.hol-row .hol-d small { font-weight: 400; color: var(--sub); font-size: 11px; }
+.hol-row .hol-n { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.org-row.hol-row > span:first-child { font-weight: 400; }
+.tag.off { color: var(--sun); border-color: #efc9c9; background: #fbf4f4; margin: 0; }
+.tag.work { color: var(--accent); border-color: var(--accent); background: var(--accent-pale); margin: 0; }
+.hol-year { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; }
+.hol-year b { font-size: 15px; min-width: 64px; text-align: center; }
+@media (max-width: 1100px) { .hol-cols { grid-template-columns: 1fr; } }
+@media (max-width: 860px) { .hol-row { flex-wrap: wrap; } .hol-row .hol-n { flex-basis: 60%; } }

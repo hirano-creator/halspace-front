@@ -3,7 +3,13 @@
    チェック＝重ねて表示、名前＝そのカレンダーだけ表示。 */
 (function (SS) {
   const { h, S } = SS, V = SS.V, I = SS.I;
-  const RAIL = { calmanage: '管理', departments: '部署', members: '社員' };
+  const RAIL = { calmanage: '管理', departments: '部署', members: '社員', holidays: '休日' };
+  /* 画面下の案内（表示ごとにできることが違う） */
+  const TIP = {
+    def: '空いている時間をクリックで追加・予定は長押しして動かすと移動できます',
+    list: '予定を押すと詳細が出ます・日付を押すとその日の表示に移ります',
+    people: '自分の行の空いたマスを押すと予定を追加できます・予定を押すと詳細が出ます'
+  };
 
   SS.layout = function () {
     const isCal = S.screen === 'calendar', nav = SS.navItems();
@@ -38,6 +44,6 @@
       ${isCal ? `${V.dateNav()}<h1>${V.title()}<small>${h(SS.screenTitle())}</small></h1>${V.loading()}<span class="grow"></span>${V.search()}${V.seg()}`
         : `<h1>${h(SS.screenTitle())}</h1>${V.loading()}<span class="grow"></span>`}</header>`;
     return `<div class="b-shell ${nav.length ? 'has-rail' : ''}">${rail}<div class="b-col">${top}<div class="b-body">${panel}<div class="b-main ${isCal ? '' : 'manage'}">
-      ${isCal ? `<div class="b-cal-wrap">${V.calendar()}</div><div class="b-tip">空いている時間をクリックで追加・予定は長押しして動かすと移動できます</div>${V.fab()}` : `<div class="b-page">${V.screen()}</div>`}</div></div></div></div>`;
+      ${isCal ? `<div class="b-cal-wrap">${V.calendar()}</div><div class="b-tip">${TIP[SS.view()] || TIP.def}</div>${V.fab()}` : `<div class="b-page">${V.screen()}</div>`}</div></div></div></div>`;
   };
 })(window.SS);
