@@ -2689,6 +2689,17 @@ body.cr-resizing { cursor: col-resize; user-select: none; }
 .cr-msg-acts button:hover { background: var(--surface); color: var(--blue); }
 .cr-msg-acts button.del:hover { color: var(--danger); }
 
+/* 自分の投稿は右寄せ（LINE風）。名前は出さず時刻だけ、本文は淡い青の吹き出し。
+   操作ボタンとリアクション選択は左側に出して本文に重ならないようにする */
+.cr-msg.mine { justify-content: flex-end; }
+.cr-msg.mine .cr-msg-b { flex: 0 1 auto; max-width: 78%; display: flex; flex-direction: column; align-items: flex-end; }
+.cr-msg.mine .cr-msg-h { justify-content: flex-end; }
+.cr-msg.mine .cr-name, .cr-msg.mine .cr-tag { display: none; }
+.cr-msg.mine .cr-text { background: rgba(9,132,227,.1); padding: 7px 12px; border-radius: 12px 4px 12px 12px; margin-top: 4px; }
+.cr-msg.mine .msg-reactions { justify-content: flex-end; }
+.cr-msg.mine .cr-msg-acts { right: auto; left: 0; }
+.cr-msg.mine .msg-react-picker { right: auto; left: 0; }
+
 /* リアクション絵文字（LINE風）。chat.html(.cr-msg)とproject-detail.html(.chat-msg)の
    両方で使う共通クラス（chat-reply.js の reactionsHtml/reactionPickerHtml が出す） */
 .msg-react-picker {

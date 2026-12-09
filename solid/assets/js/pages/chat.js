@@ -288,8 +288,9 @@ function messageHtml(m, prevDate) {
   const mine = Number(m.user_id) === Number(user.id);
   const body = esc(m.body).replace(/@([^\s@]{1,20})/g, '<span class="mention">@$1</span>');
 
-  blocks.push(`<div class="cr-msg" data-id="${m.id}">
-    ${avatar(m.user_name)}
+  /* 自分の投稿は LINE と同じく右寄せ・アイコンなし（.cr-msg.mine） */
+  blocks.push(`<div class="cr-msg${mine ? ' mine' : ''}" data-id="${m.id}">
+    ${mine ? '' : avatar(m.user_name)}
     <div class="cr-msg-b">
       <div class="cr-msg-acts">
         <button data-act="reply" title="返信"><i class="fa-solid fa-reply"></i></button>
