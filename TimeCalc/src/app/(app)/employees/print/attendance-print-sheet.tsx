@@ -119,13 +119,11 @@ export function AttendancePrintSheet({
             </div>
           ))}
         </div>
-        <div className="bps-stamps">
-          {["本人", "上長", "管理者"].map((label) => (
-            <div key={label}>
-              <span>{label}</span>
-              <i />
-            </div>
-          ))}
+        {/* 確認印の欄。項目名は入れず、空の四角を3つ並べる（会社ごとに使い方が違うため） */}
+        <div className="bps-stamps" aria-label="確認印欄">
+          <div />
+          <div />
+          <div />
         </div>
       </div>
 
