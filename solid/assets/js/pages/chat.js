@@ -27,6 +27,7 @@ let rooms = [];             // 一覧（着信順）
 let activeKey = null;       // 開いているルーム
 let activeRoom = null;      // 開いているルームの詳細
 let activeChannel = null;   // 物件チャットのチャンネル
+let channelUnread = {};     // 物件チャットのチャンネルごとの未読数（切替タブの数字）
 let messages = [];
 let replyTo = null;         // 引用返信の対象
 let pendingImages = [];     // 添付予定の画像・ファイル（PDF・TIF など、複数可）
@@ -194,6 +195,7 @@ async function openRoom(key, channel = null) {
     if (!data) return;
     activeRoom = data.room;
     activeChannel = data.channel;
+    channelUnread = { ...(data.channel_unread ?? {}), [activeChannel]: 0 };
     messages = data.messages ?? [];
     renderConv(data.channels ?? []);
     renderMessages();
@@ -231,9 +233,11 @@ function renderConv(channels) {
   if (r.kind === 'project' && channels.length > 1) {
     const label = { client: 'お客様連絡', modeler: '制作チーム' };
     const icon = { client: 'fa-user', modeler: 'fa-drafting-compass' };
-    tabs.innerHTML = channels.map(ch =>
-      `<button class="cr-chtab ${ch === activeChannel ? 'on' : ''}" data-ch="${ch}">
-        <i class="fa-solid ${icon[ch]}"></i> ${label[ch] ?? ch}</button>`).join('');
+    tabs.innerHTML = channels.map(ch => {
+      const n = ch === activeChannel ? 0 : (channelUnread[ch] || 0);
+      return `<button class="cr-chtab ${ch === activeChannel ? 'on' : ''}" data-ch="${ch}">
+        <i class="fa-solid ${icon[ch]}"></i> ${label[ch] ?? ch}${n ? `<span class="cr-badge">${n > 99 ? '99+' : n}</span>` : ''}</button>`;
+    }).join('');
     tabs.style.display = 'flex';
     tabs.querySelectorAll('[data-ch]').forEach(b =>
       b.addEventListener('click', () => openRoom(activeKey, b.dataset.ch)));
@@ -280,6 +284,52 @@ function quoteHtml(q) {
   </div>`;
 }
 
+/* 既読。LINE と同じく自分の発言にだけ出し、まだ誰も読んでいなければ出さない。
+   DM は相手が1人なので数を付けない。押すと読んだ人（グループは未読の人も）を出す */
+function readHtml(m) {
+  const by = m.read_by;
+  if (!Array.isArray(by) || !by.length) return '';
+  const label = activeRoom?.kind === 'dm' ? '既読' : `既読 ${by.length}`;
+  return `<button type="button" class="cr-read" data-read="${m.id}" title="読んだ人を見る">${label}</button>`;
+}
+
+function closeReadPops() {
+  document.querySelectorAll('.cr-read-pop').forEach(p => p.remove());
+}
+
+function toggleReadPop(btn) {
+  const already = btn.parentElement.querySelector('.cr-read-pop');
+  closeReadPops();
+  if (already) return;
+  const m = messages.find(x => String(x.id) === btn.dataset.read);
+  if (!m?.read_by?.length) return;
+
+  const readIds = new Set(m.read_by.map(r => Number(r.id)));
+  /* 未読の人はメンバーが決まっているグループ/DM だけ（物件チャットは参加者の一覧がない） */
+  const unread = (activeRoom?.members ?? [])
+    .filter(x => Number(x.id) !== Number(m.user_id) && !readIds.has(Number(x.id)));
+  const rows = list => list.map(r => `<div class="row">${avatar(r.name)}<span>${esc(r.name)}</span></div>`).join('');
+
+  const pop = document.createElement('div');
+  pop.className = 'cr-read-pop';
+  pop.innerHTML = `<div class="hd">既読 ${m.read_by.length}人</div>${rows(m.read_by)}`
+    + (unread.length ? `<div class="hd un">未読 ${unread.length}人</div>${rows(unread)}` : '');
+  btn.insertAdjacentElement('afterend', pop);
+}
+
+/* 自動更新で既読だけが変わったとき、スクロール位置を動かさずに既読表示だけ差し替える */
+function refreshReads(fresh) {
+  const byId = new Map(fresh.map(m => [String(m.id), m]));
+  const box = $('msgList');
+  messages.forEach(m => {
+    const f = byId.get(String(m.id));
+    if (!f || JSON.stringify(f.read_by ?? null) === JSON.stringify(m.read_by ?? null)) return;
+    m.read_by = f.read_by;
+    const slot = box.querySelector(`[data-id="${m.id}"] .cr-read-slot`);
+    if (slot) slot.innerHTML = readHtml(m);
+  });
+}
+
 function messageHtml(m, prevDate) {
   const blocks = [];
   const date = dateOnly(m.created_at);
@@ -303,6 +353,7 @@ function messageHtml(m, prevDate) {
       <div class="cr-msg-h">
         <span class="cr-name">${esc(m.user_name)}</span>
         ${roleTag(m)}
+        ${mine ? `<span class="cr-read-slot">${readHtml(m)}</span>` : ''}
         <span class="cr-time">${timeOnly(m.created_at)}</span>
         ${m.edited_at ? '<span class="cr-edited">（編集済み）</span>' : ''}
       </div>
@@ -498,9 +549,17 @@ async function removeMessage(id) {
 
 async function markRead(key) {
   try {
-    await api.post(`/chat/rooms/${encodeURIComponent(key)}/read`, {});
+    /* 物件チャットは見ているチャンネルだけ既読にする（見ていない方まで「既読」にしない） */
+    const isProject = activeRoom?.kind === 'project' && key === activeKey && activeChannel;
+    await api.post(`/chat/rooms/${encodeURIComponent(key)}/read`, isProject ? { channel: activeChannel } : {});
     const r = rooms.find(x => x.key === key);
-    if (r) { r.unread = 0; renderRooms(); updateNavBadge(); }
+    if (r) {
+      r.unread = isProject
+        ? Object.entries(channelUnread).reduce((n, [ch, c]) => (ch === activeChannel ? n : n + (c || 0)), 0)
+        : 0;
+      renderRooms();
+      updateNavBadge();
+    }
   } catch { /* 既読は失敗しても致命的ではない */ }
 }
 
@@ -791,6 +850,13 @@ composer.addEventListener('drop', e => {
   addAttachments(Array.from(e.dataTransfer.files));
 });
 
+/* 既読の数を押すと読んだ人を出す。外を押したら閉じる */
+document.addEventListener('click', e => {
+  const btn = e.target.closest('.cr-read');
+  if (btn && $('msgList').contains(btn)) { e.stopPropagation(); toggleReadPop(btn); return; }
+  if (!e.target.closest('.cr-read-pop')) closeReadPops();
+});
+
 /* 添付ファイル（PDF など）のタップで開く・保存する（chat-reply.js） */
 initChatFiles($('msgList'), msg => solidToast(msg, false));
 
@@ -829,6 +895,13 @@ if (typeof startAutoRefresh === 'function') {
         messages = data.messages;
         renderMessages();
         markRead(activeKey);
+      } else if (data) {
+        refreshReads(data.messages ?? []);
+      }
+      /* 見ていない方のチャンネルに届いた分をタブの数字に出す */
+      if (data?.channel_unread && activeRoom?.kind === 'project') {
+        channelUnread = { ...data.channel_unread, [activeChannel]: 0 };
+        renderConv(data.channels ?? []);
       }
     }
   }, 30000);

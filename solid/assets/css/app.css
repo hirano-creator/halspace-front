@@ -2653,6 +2653,20 @@ body.cr-resizing { cursor: col-resize; user-select: none; }
 .cr-name { font-weight: 700; font-size: 12.5px; }
 .cr-time { font-size: 10px; color: var(--muted); }
 .cr-edited { font-size: 10px; font-style: italic; color: var(--muted); }
+/* 既読（自分の発言だけ。押すと読んだ人の一覧） */
+.cr-read-slot { position: relative; display: inline-flex; }
+.cr-read-slot:empty { display: none; }
+.cr-read { font-size: 10px; font-weight: 700; color: var(--blue); padding: 0 2px; border-radius: 4px; line-height: 1.4; }
+.cr-read:hover { background: rgba(9,132,227,.1); }
+.cr-read-pop {
+  position: absolute; top: calc(100% + 4px); right: 0; z-index: 4; min-width: 170px; max-width: 240px; max-height: 260px; overflow-y: auto;
+  background: var(--white); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-md); padding: 6px 4px;
+}
+.cr-read-pop .hd { font-size: 10.5px; font-weight: 800; color: var(--blue); padding: 4px 8px 2px; }
+.cr-read-pop .hd.un { color: var(--muted); border-top: 1px solid var(--border); margin-top: 4px; padding-top: 7px; }
+.cr-read-pop .row { display: flex; align-items: center; gap: 7px; padding: 3px 8px; font-size: 12px; }
+.cr-read-pop .row .cr-av { width: 22px; height: 22px; font-size: 9px; flex-shrink: 0; }
+.cr-read-pop .row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cr-tag { font-size: 9px; padding: 1px 6px; border-radius: 4px; font-weight: 700; position: relative; top: -1px; }
 .cr-tag.cli { background: rgba(9,132,227,.12); color: var(--blue); }
 .cr-tag.adm { background: rgba(0,184,148,.15); color: #0d9c80; }
