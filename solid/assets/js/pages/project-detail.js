@@ -986,8 +986,10 @@ function canSetStatus(status, opts) {
 /* viewer.html の OFFICE_KIND と揃えること */
 const OFFICE_PREVIEW_EXTS = ['xlsx', 'xlsm', 'xls', 'csv', 'docx', 'docm', 'doc', 'pptx', 'pptm', 'ppt'];
 
-/* ファイル一覧の並び順。同じフォルダの中では STL・STEP → PDF → その他（SLDPRT 等）の順に上へ並べ、
-   同じ種類どうしは名前順。サブフォルダの中身がばらけないよう、まずフォルダのパスで分ける */
+/* ファイル一覧の並び順。同じフォルダの中では STL・STEP → PDF → 3D PDF（名前が「3D.PDF」で終わるもの）
+   → その他（SLDPRT 等）の順に上へ並べ、同じ種類どうしは名前順。
+   3D PDF は中身を読まないと判定できないので、一覧ではファイル名で見分ける。
+   サブフォルダの中身がばらけないよう、まずフォルダのパスで分ける */
 const FILE_LIST_EXT_RANK = { stl: 0, step: 0, stp: 0, pdf: 1 };
 function compareFilesForList(a, b) {
   const dirOf = f => {
@@ -995,7 +997,11 @@ function compareFilesForList(a, b) {
     const i = p.lastIndexOf('/');
     return i >= 0 ? p.slice(0, i) : '';
   };
-  const rankOf = f => FILE_LIST_EXT_RANK[(f.file_name || '').split('.').pop().toLowerCase()] ?? 2;
+  const rankOf = f => {
+    const name = f.file_name || '';
+    if (/3d\.pdf$/i.test(name)) return 2;
+    return FILE_LIST_EXT_RANK[name.split('.').pop().toLowerCase()] ?? 3;
+  };
   return dirOf(a).localeCompare(dirOf(b))
     || rankOf(a) - rankOf(b)
     || (a.file_name || '').localeCompare(b.file_name || '');
