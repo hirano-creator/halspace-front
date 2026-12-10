@@ -118,6 +118,7 @@ export default function SettingsPage() {
           companies={data.companies}
           departments={data.departments}
           photoStorageReady={data.photoStorageReady}
+          nfcReady={data.nfcReady}
           onSaved={refetch}
         />
         <WorkRulesForm

@@ -71,6 +71,7 @@ model Department {
   updatedAt           DateTime     @updatedAt
   users               User[]
   clockEvents         ClockEvent[]
+  nfcTags             NfcTag[]
 
   // 外部キー列には PostgreSQL は自動でインデックスを張らない。
   // 参照先（会社・部署・社員）を削除・更新するときの SET NULL / CASCADE の走査と、
@@ -108,6 +109,7 @@ model User {
   reviewedCorrections CorrectionRequest[] @relation("reviewedCorrections")
   attendanceLogs      AttendanceLog[]     @relation("attendanceLogs")
   actedLogs           AttendanceLog[]     @relation("actedLogs")
+  punchDevices        PunchDevice[]
 
   @@index([departmentId])
 }
@@ -228,4 +230,37 @@ model Setting {
   key       String   @id
   value     String
   updatedAt DateTime @updatedAt
+}
+
+// 打刻用の端末（NFCタグ打刻用）。NFCタグのURLはブラウザの新しいタブで開くため、
+// ログイン（sessionStorage・12時間）の代わりに、初回だけログインして発行する長期キーで本人を確かめる。
+// キーは端末の localStorage にだけ置き、DB にはハッシュ（sha256）を保存する。
+// 使えるのはNFC打刻とタグ登録だけ（勤怠の閲覧・修正には使えない）。有効な端末は1人1台
+model PunchDevice {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  label      String // 端末の種類（"iPhone" など。表示用）
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime? // 登録し直し・管理者の解除で無効にした日時
+
+  @@index([userId])
+}
+
+// 打刻用NFCタグ（NTAG 424 DNA）。かざすたびに増える読み取りカウンターを保存し、
+// それ以下のカウンターの読み取り（URLの使い回し）は受け付けない
+model NfcTag {
+  id           String     @id @default(cuid())
+  uid          String     @unique // タグのUID（hex 大文字14文字）
+  departmentId String
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  label        String // 貼った場所（"正面入口" など）
+  lastCounter  Int // 最後に受け付けた読み取りカウンター
+  lastDeviceId String? // 最後に読み取った端末（外出中の退勤確認など、同じ読み取りでの続きの操作に使う）
+  lastUsedAt   DateTime?
+  createdAt    DateTime   @default(now())
+
+  @@index([departmentId])
 }

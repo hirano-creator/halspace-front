@@ -65,4 +65,6 @@ export interface EmployeeDetailResponse {
   /** 週別集計の月度合計（週単位管理でなければ null） */
   weeklyTotals: WeeklyTotals | null;
   logs: AttendanceLogRow[];
+  /** NFC打刻用に登録された端末（なければ null。勤怠を編集できる人にだけ返す） */
+  punchDevice: { id: string; label: string; createdAtLabel: string; lastUsedAtLabel: string | null } | null;
 }

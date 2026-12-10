@@ -1,6 +1,7 @@
 // 社員詳細画面のデータ取得API（GET、締め期間の日別勤務・残業・金額の一覧と月度合計）
 // 旧 employees/[id]/page.tsx（Server Component）をそのまま移植
 
+import { formatDateTime } from "../../../corrections/_shared";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { NO_QR_PENDING } from "@/lib/attendance/clock-service";
@@ -301,6 +302,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     createdAtLabel: (() => { const j = toJst(log.createdAt); return `${j.getUTCFullYear()}/${j.getUTCMonth() + 1}/${j.getUTCDate()}`; })(),
   }));
 
+  const device = editable
+    ? await prisma.punchDevice.findFirst({
+        where: { userId: id, revokedAt: null },
+        orderBy: { createdAt: "desc" },
+      })
+    : null;
+
   const body: EmployeeDetailResponse = {
     employee: {
       id: employee.id,
@@ -335,6 +343,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     weeks,
     weeklyTotals,
     logs: logRows,
+    punchDevice: device
+      ? {
+          id: device.id,
+          label: device.label,
+          createdAtLabel: formatDateTime(device.createdAt),
+          lastUsedAtLabel: device.lastUsedAt ? formatDateTime(device.lastUsedAt) : null,
+        }
+      : null,
   };
 
   return NextResponse.json(body);

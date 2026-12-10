@@ -1,6 +1,8 @@
 // 設定画面の初期データ取得API（GET）
 // 旧 settings/page.tsx（Server Component）が行っていたデータ取得をそのまま移植
 
+import { sunKeysFromEnv } from "@/lib/nfc/sun";
+import { formatDateTime } from "../corrections/_shared";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiPermission } from "@/lib/auth/api-guard";
@@ -32,7 +34,10 @@ export async function GET(request: Request) {
     prisma.department.findMany({
       where: { companyId },
       orderBy: { name: "asc" },
-      include: { _count: { select: { users: true } } },
+      include: {
+        _count: { select: { users: true } },
+        nfcTags: { select: { id: true, label: true, uid: true, lastUsedAt: true }, orderBy: { createdAt: "asc" } },
+      },
     }),
     companyId
       ? prisma.companySetting.findMany({
@@ -72,8 +77,15 @@ export async function GET(request: Request) {
       outingQrEnabled: d.outingQrEnabled,
       kioskPunchEnabled: d.kioskPunchEnabled,
       selfiePunchEnabled: d.selfiePunchEnabled,
+      nfcTags: d.nfcTags.map((t) => ({
+        id: t.id,
+        label: t.label,
+        uidTail: t.uid.slice(-4),
+        lastUsedAtLabel: t.lastUsedAt ? formatDateTime(t.lastUsedAt) : null,
+      })),
     })),
     photoStorageReady: isPhotoStorageReady(),
+    nfcReady: sunKeysFromEnv() !== null,
     overrideKeys: overrideRows.map((row) => row.key),
   };
 

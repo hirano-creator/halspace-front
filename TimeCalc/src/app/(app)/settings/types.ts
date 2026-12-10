@@ -25,5 +25,7 @@ export interface SettingsPageResponse {
   departments: DepartmentWithGps[];
   /** スマホ忘れ打刻の写真の保存先（R2）が使えるか。false なら部署でONにしても機能しない */
   photoStorageReady: boolean;
+  /** NFCタグの鍵（NFC_SDM_*）が設定済みで、タグ打刻を使えるか */
+  nfcReady: boolean;
   overrideKeys: string[];
 }

@@ -6,6 +6,7 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { apiFetch } from "@/lib/auth/api-fetch";
 import type { WorkRuleSettings } from "@/lib/attendance/types";
 import { WEEKDAY_LABELS } from "@/lib/utils/time";
 import { ROLES, type Role } from "@/lib/auth/roles";
@@ -650,6 +651,8 @@ export interface DepartmentWithGps {
   outingQrEnabled: boolean;
   kioskPunchEnabled: boolean;
   selfiePunchEnabled: boolean;
+  /** 打刻用NFCタグ（uidTail = タグ番号の末尾4文字） */
+  nfcTags: { id: string; label: string; uidTail: string; lastUsedAtLabel: string | null }[];
 }
 
 /** 会社（グループ会社）管理 */
@@ -997,6 +1000,74 @@ function DepartmentSelfiePunchRow({
   );
 }
 
+/**
+ * 部署に登録された打刻用NFCタグの一覧と削除。
+ * 登録は画面からではなく、管理者が自分のスマホで未登録のタグにかざして行う（実物のタグの読み取りで登録するため）。
+ */
+function DepartmentNfcTagsRow({
+  department,
+  nfcReady,
+  onSaved,
+}: {
+  department: { id: string; nfcTags: DepartmentWithGps["nfcTags"] };
+  nfcReady: boolean;
+  onSaved?: () => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+
+  async function remove(tag: { id: string; label: string }) {
+    if (!confirm(`NFCタグ「${tag.label}」を削除しますか？\nこのタグでは打刻できなくなります（かざせば登録し直せます）。`)) return;
+    setError(null);
+    setDeleting(tag.id);
+    try {
+      const res = await apiFetch(`/api/nfc/tags/${tag.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        setError(body?.error ?? "削除に失敗しました");
+        return;
+      }
+      onSaved?.();
+    } finally {
+      setDeleting(null);
+    }
+  }
+
+  return (
+    <div className="mt-2 text-sm">
+      <p className="font-medium">
+        NFCタグ打刻（かざすだけ）
+        <span className="ml-2 text-xs font-normal text-muted">{department.nfcTags.length}枚</span>
+      </p>
+      {department.nfcTags.length > 0 && (
+        <ul className="mt-1 space-y-1">
+          {department.nfcTags.map((t) => (
+            <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span>{t.label}</span>
+              <span className="text-xs text-muted">
+                No.…{t.uidTail}・最後に使用 {t.lastUsedAtLabel ?? "なし"}
+              </span>
+              <button
+                type="button"
+                onClick={() => void remove(t)}
+                disabled={deleting === t.id}
+                className="text-xs text-red-500 hover:underline disabled:opacity-50"
+              >
+                {deleting === t.id ? "削除中..." : "削除"}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-1 text-xs text-muted">
+        タグを追加するには、管理者のスマホで未登録のタグにかざし、表示された画面でこの部署を選んでください。
+        {!nfcReady && <span className="text-amber-700"> 現在はタグの暗号鍵が未設定のため、NFCタグ打刻は利用できません。</span>}
+      </p>
+      {error && <p className="mt-1 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
+    </div>
+  );
+}
+
 /** 部署のQR表示画面に表示するQRの種類を選ぶ行 */
 function DepartmentQrKindsRow({
   department,
@@ -1168,12 +1239,14 @@ export function DepartmentManager({
   companies,
   scope,
   photoStorageReady,
+  nfcReady,
   onSaved,
 }: {
   departments: DepartmentWithGps[];
   companies: CompanyOption[];
   scope: CompanyScope;
   photoStorageReady: boolean;
+  nfcReady: boolean;
   onSaved?: () => void;
 }) {
   const [addState, addAction, addPending] = useActionState(addDepartmentAction, initialState);
@@ -1224,6 +1297,7 @@ export function DepartmentManager({
             <DepartmentQrKindsRow department={d} onSaved={onSaved} />
             <DepartmentKioskPunchRow department={d} photoStorageReady={photoStorageReady} onSaved={onSaved} />
             <DepartmentSelfiePunchRow department={d} photoStorageReady={photoStorageReady} onSaved={onSaved} />
+            <DepartmentNfcTagsRow department={d} nfcReady={nfcReady} onSaved={onSaved} />
           </li>
         ))}
         {departments.length === 0 && (

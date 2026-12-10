@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { useRequireAuth } from "@/lib/auth/client";
-import { apiFetchJson } from "@/lib/auth/api-fetch";
+import { apiFetch, apiFetchJson } from "@/lib/auth/api-fetch";
 import { formatYen } from "@/lib/attendance/calculator";
 import { Badge, Card, TableCard } from "@/components/ui";
 import { MonthPicker } from "@/components/month-picker";
@@ -43,7 +43,61 @@ const LOG_ACTIONS: Record<string, { label: string; tone: "gray" | "green" | "red
   REJECT: { label: "申請却下", tone: "red" },
   PUNCH_APPROVE: { label: "QRなし打刻承認", tone: "green" },
   PUNCH_REJECT: { label: "QRなし打刻却下", tone: "red" },
+  DEVICE_REGISTER: { label: "打刻用端末の登録", tone: "gray" },
+  DEVICE_REVOKE: { label: "打刻用端末の解除", tone: "red" },
 };
+
+/** NFCタグ打刻用に登録された端末。紛失・機種変更のときに管理者が解除できる */
+function PunchDeviceCard({
+  device,
+  name,
+  onChanged,
+}: {
+  device: NonNullable<EmployeeDetailResponse["punchDevice"]>;
+  name: string;
+  onChanged: () => void;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function revoke() {
+    if (!confirm(`${name}さんの打刻用端末（${device.label}）を解除しますか？\nその端末ではNFCタグで打刻できなくなります（本人がもう一度ログインすれば登録し直せます）。`)) return;
+    setPending(true);
+    setError(null);
+    try {
+      const res = await apiFetch(`/api/nfc/devices/${device.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        setError(body?.error ?? "解除に失敗しました");
+        return;
+      }
+      onChanged();
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Card className="mt-6 print:hidden">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+        <h2 className="font-semibold text-muted">NFC打刻用の端末</h2>
+        <span>{device.label}</span>
+        <span className="text-xs text-muted">
+          登録 {device.createdAtLabel}・最後に使用 {device.lastUsedAtLabel ?? "なし"}
+        </span>
+        <button
+          type="button"
+          onClick={() => void revoke()}
+          disabled={pending}
+          className="ml-auto text-xs text-red-500 hover:underline disabled:opacity-50"
+        >
+          {pending ? "解除中..." : "端末を解除"}
+        </button>
+      </div>
+      {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+    </Card>
+  );
+}
 
 export default function EmployeeDetailPage() {
   const { status: authStatus } = useRequireAuth();
@@ -212,6 +266,10 @@ export default function EmployeeDetailPage() {
           onChanged={refetch}
         />
       </TableCard>
+
+      {data.punchDevice && (
+        <PunchDeviceCard device={data.punchDevice} name={data.employee.name} onChanged={refetch} />
+      )}
 
       {/* 修正履歴は監査用の補足情報のため、印刷（月次勤怠表）には含めない */}
       {data.logs.length > 0 && (
