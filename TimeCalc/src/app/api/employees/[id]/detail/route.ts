@@ -53,7 +53,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
   const viewerCompanyId = await getCompanyIdForDepartment(viewer.departmentId);
   const [employee, allRules, roleLabels, display] = await Promise.all([
-    prisma.user.findUnique({ where: { id }, include: { department: true } }),
+    prisma.user.findUnique({ where: { id }, include: { department: { include: { company: true } } } }),
     getAllWorkRules(),
     getRoleLabels(viewerCompanyId),
     getDisplaySettings(viewerCompanyId),
@@ -300,6 +300,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       name: employee.name,
       employeeCode: employee.employeeCode,
       departmentName: employee.department?.name ?? null,
+      companyName: employee.department?.company?.name ?? null,
       hourlyWage: employee.hourlyWage,
       isActive: employee.isActive,
       role: toRole(employee.role),

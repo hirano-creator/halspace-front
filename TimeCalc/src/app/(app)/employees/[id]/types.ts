@@ -26,6 +26,8 @@ export interface EmployeeDetailResponse {
     name: string;
     employeeCode: string;
     departmentName: string | null;
+    /** 所属会社名（勤怠の一括印刷で帳票の見出しに使う） */
+    companyName: string | null;
     hourlyWage: number;
     isActive: boolean;
     role: Role;

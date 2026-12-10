@@ -40,7 +40,8 @@ export interface EmployeesPageResponse {
   total: number;
   totalPages: number;
   page: number;
-  departments: DepartmentOption[];
+  /** companyId は勤怠の一括印刷ダイアログで、選んだ会社の部署だけに絞るのに使う */
+  departments: (DepartmentOption & { companyId: string | null })[];
   /** 会社での絞り込み用（社員番号を会社ごとの体系にしたため一覧でも会社単位で見たい） */
   companies: { id: string; name: string }[];
   roleLabels: Record<Role, string>;

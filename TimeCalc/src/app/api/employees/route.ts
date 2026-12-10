@@ -71,7 +71,7 @@ export async function GET(request: Request) {
     total,
     totalPages: Math.max(1, Math.ceil(total / PAGE_SIZE)),
     page,
-    departments: departments.map((d) => ({ id: d.id, name: d.name })),
+    departments: departments.map((d) => ({ id: d.id, name: d.name, companyId: d.companyId })),
     companies,
     roleLabels,
     showMoney: display.showMoney,

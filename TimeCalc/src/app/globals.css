@@ -89,3 +89,213 @@ input:-webkit-autofill:focus {
 .print-attendance-sheet {
   page: attendance-sheet;
 }
+
+/*
+ * 勤怠の一括印刷（/employees/print）。1人1枚のA4横の帳票。
+ * 画面のプレビューも印刷も同じ寸法（297mm×210mm）で描き、紙の余白は帳票の内側の余白で持つ。
+ * 行の高さは日数・週小計の数に合わせて --bps-row-h で渡される（attendance-print-sheet.tsx）。
+ */
+@page bulk-print {
+  size: A4 landscape;
+  margin: 0;
+}
+.bps-stack {
+  overflow-x: auto;
+}
+.bps-sheet {
+  page: bulk-print;
+  box-sizing: border-box;
+  width: 297mm;
+  height: 209.5mm;
+  padding: 9mm 10mm 7mm;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  color: #111;
+  font-size: 10px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+@media screen {
+  .bps-sheet {
+    margin: 0 auto 24px;
+    border: 1px solid var(--border);
+    box-shadow: 0 6px 24px rgb(26 31 54 / 0.12);
+  }
+}
+@media print {
+  .bps-sheet {
+    break-after: page;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .bps-sheet:last-child {
+    break-after: auto;
+  }
+  .bps-stack {
+    overflow: visible;
+  }
+}
+.bps-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  border-bottom: 2px solid #111;
+  padding-bottom: 5px;
+  margin-bottom: 7px;
+}
+.bps-doc {
+  font-size: 9px;
+  color: #555;
+}
+.bps-name {
+  font-size: 18px;
+  font-weight: 700;
+}
+.bps-name small {
+  margin-left: 10px;
+  font-size: 10px;
+  font-weight: 400;
+  color: #444;
+}
+.bps-period {
+  text-align: right;
+  font-size: 10px;
+}
+.bps-period b {
+  display: block;
+  font-size: 13px;
+}
+.bps-top {
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+  margin-bottom: 7px;
+}
+.bps-sum {
+  flex: 1;
+  display: grid;
+  border: 1px solid #bbb;
+  border-radius: 4px;
+}
+.bps-sum > div {
+  padding: 4px 8px;
+  border-left: 1px solid #ddd;
+}
+.bps-sum > div:first-child {
+  border-left: 0;
+}
+.bps-sum small {
+  display: block;
+  font-size: 8px;
+  color: #555;
+}
+.bps-sum b {
+  font-size: 13px;
+}
+.bps-stamps {
+  display: flex;
+}
+.bps-stamps > div {
+  width: 62px;
+  border: 1px solid #999;
+  text-align: center;
+  font-size: 8.5px;
+}
+.bps-stamps > div + div {
+  border-left: 0;
+}
+.bps-stamps span {
+  display: block;
+  border-bottom: 1px solid #999;
+  padding: 1px 0;
+  background: #f4f4f6;
+}
+.bps-stamps i {
+  display: block;
+  height: 26px;
+}
+.bps-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.bps-table th {
+  background: #f0f1f4;
+  font-size: 8.5px;
+  font-weight: 700;
+  padding: 3px 2px;
+  border: 1px solid #c9ccd3;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.bps-table td {
+  height: var(--bps-row-h, 18px);
+  padding: 0 4px;
+  border: 1px solid #d6d9df;
+  font-size: 9px;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bps-table td.bps-day {
+  text-align: center;
+  font-weight: 600;
+}
+.bps-table td.bps-mut {
+  color: #888;
+}
+.bps-table td.bps-am {
+  color: #9a5b00;
+}
+.bps-table td.bps-strong {
+  font-weight: 700;
+}
+.bps-table td.bps-rm {
+  text-align: left;
+  font-size: 8px;
+  color: #444;
+}
+.bps-err {
+  color: #c53030;
+}
+.bps-table tr.bps-sat td {
+  background: #f2f6ff;
+}
+.bps-table tr.bps-sun td {
+  background: #fff2f2;
+}
+.bps-table tr.bps-sat td.bps-day {
+  color: #2b5fd9;
+}
+.bps-table tr.bps-sun td.bps-day {
+  color: #c53030;
+}
+.bps-table tr.bps-week td {
+  background: #f3f1ff;
+  font-weight: 700;
+  font-size: 8.5px;
+}
+.bps-table tr.bps-week td:first-child {
+  text-align: left;
+}
+.bps-table tr.bps-total td {
+  background: #f0f1f4;
+  font-weight: 700;
+  border-top: 2px solid #111;
+}
+.bps-table td.bps-total-note {
+  text-align: left;
+  font-weight: 400;
+  font-size: 8px;
+}
+.bps-foot {
+  margin-top: auto;
+  display: flex;
+  justify-content: space-between;
+  padding-top: 5px;
+  font-size: 8.5px;
+  color: #666;
+}
