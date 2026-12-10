@@ -6,13 +6,11 @@
 // 写真はコミット後に保存し、保存に失敗しても打刻は成立させる（photoKey=null で「写真なし」と表示）。
 
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
 import { clientIp } from "@/lib/auth/login-throttle";
 import { todayString, nowTimeString } from "@/lib/utils/time";
 import { toClockEventType, CLOCK_EVENT_LABELS } from "@/lib/attendance/clock";
-import { getClockStatus, validatePunch, deriveAndSaveAttendance } from "@/lib/attendance/clock-service";
-import { MAX_PHOTO_BYTES, isJpeg, photoKeyFor, putPhoto } from "@/lib/storage/photo-storage";
-import { calcLateMinutes, lockUserForPunch } from "../../../clock/_shared";
+import { attachPunchPhoto, readPunchPhoto, registerPunch } from "@/lib/attendance/punch-service";
+import { calcLateMinutes } from "../../../clock/_shared";
 import { findKioskStaff, kioskPunchThrottle, resolveKioskDepartment } from "../../_shared";
 import type { KioskPunchResponse } from "@/app/qr/[kioskKey]/punch/types";
 
@@ -40,13 +38,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ kio
   const type = toClockEventType(String(formData.get("type") ?? ""));
   if (!type) return fail("不正な打刻種別です", 400);
 
-  const photo = formData.get("photo");
-  if (!(photo instanceof Blob) || photo.size === 0) {
-    return fail("写真を撮影してから打刻してください", 400);
-  }
-  if (photo.size > MAX_PHOTO_BYTES) return fail("写真のサイズが大きすぎます", 400);
-  const photoBytes = new Uint8Array(await photo.arrayBuffer());
-  if (!isJpeg(photoBytes)) return fail("写真の形式が正しくありません", 400);
+  const photo = await readPunchPhoto(formData.get("photo"));
+  if (!photo.ok) return fail(photo.error, 400);
 
   const user = await findKioskStaff(department, String(formData.get("userId") ?? "").trim());
   if (!user) return fail("このスタッフはこの店舗では打刻できません", 403);
@@ -54,47 +47,24 @@ export async function POST(request: Request, { params }: { params: Promise<{ kio
   const time = nowTimeString();
   const date = todayString();
 
-  type Outcome = { punchError: string } | { eventId: string };
   let eventId: string;
   try {
-    const outcome = await prisma.$transaction<Outcome>(
-      async (tx) => {
-        await lockUserForPunch(tx, user.id);
-        const status = await getClockStatus(user.id, date, tx);
-        const punchError = validatePunch(status, type);
-        if (punchError) return { punchError };
-
-        const created = await tx.clockEvent.create({
-          data: {
-            userId: user.id,
-            type,
-            date,
-            time,
-            departmentId: department.id,
-            via: "KIOSK",
-          },
-        });
-        await deriveAndSaveAttendance(user.id, date, tx);
-        return { eventId: created.id };
-      },
-      { maxWait: 5_000, timeout: 15_000 },
-    );
-    if ("punchError" in outcome) return fail(outcome.punchError);
+    const outcome = await registerPunch({
+      userId: user.id,
+      date,
+      time,
+      departmentId: department.id,
+      choice: { kind: "fixed", type },
+      via: "KIOSK",
+    });
+    if (!outcome.ok) return fail(outcome.reason === "invalid" ? outcome.error : "打刻できませんでした");
     eventId = outcome.eventId;
   } catch (e) {
     console.error("キオスク打刻エラー:", e);
     return fail("打刻に失敗しました", 500);
   }
 
-  let photoFailed = false;
-  try {
-    const key = photoKeyFor(eventId, date);
-    await putPhoto(key, photoBytes);
-    await prisma.clockEvent.update({ where: { id: eventId }, data: { photoKey: key } });
-  } catch (e) {
-    console.error("キオスク打刻の写真保存エラー:", e);
-    photoFailed = true;
-  }
+  const photoFailed = !(await attachPunchPhoto(eventId, date, photo.bytes));
 
   const lateMinutes = type === "IN" ? await calcLateMinutes(user.id, date, time, department) : 0;
 

@@ -17,6 +17,11 @@ export interface PunchState {
   needsApproval: boolean;
 }
 
+/** GPS＋自撮り打刻の結果（写真の保存に失敗しても打刻は成立する） */
+export interface SelfiePunchState extends PunchState {
+  photoFailed: boolean;
+}
+
 export interface AutoPunchState {
   error: string | null;
   success: boolean;
@@ -64,4 +69,6 @@ export interface ClockStatusResponse {
   qrTokenError: string | null;
   needsGuidance: boolean;
   clockMode: "free" | "qrTap" | "qrScan";
+  /** GPS＋自撮り打刻を使えるか（QR必須のスタッフで、所属部署が有効にしている） */
+  selfiePunchAvailable: boolean;
 }

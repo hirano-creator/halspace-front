@@ -1,7 +1,8 @@
 "use client";
 
-// 「店舗端末で打刻」バッジ（スマホを忘れたスタッフが店舗タブレットで打刻した日に表示）
-// 押すと、その日の店舗端末打刻と撮影写真をモーダルで表示する。
+// 写真つき打刻のバッジ。押すと、その日の打刻と撮影写真をモーダルで表示する。
+// - 「📷 店舗端末」: スマホを忘れたスタッフが店舗タブレット（キオスク）で打刻した日
+// - 「🤳 自撮り」: QRを使えないときに、自分のスマホでGPS＋自撮り打刻した日
 // 写真APIは Bearer 認証なので <img src> に直接URLは渡せず、apiFetch で取得して blob URL で表示する。
 
 import { useEffect, useState } from "react";
@@ -13,7 +14,26 @@ export interface KioskPunchInfo {
   type: ClockEventType;
   time: string;
   hasPhoto: boolean;
+  /** KIOSK=店舗端末 / SELFIE=自撮り打刻（省略時は店舗端末） */
+  via?: "KIOSK" | "SELFIE";
+  /** 自撮り打刻の店舗からの距離（m） */
+  distanceMeters?: number | null;
 }
+
+const BADGE_KINDS = {
+  KIOSK: {
+    label: "📷 店舗端末",
+    title: "店舗端末での打刻",
+    tooltip: "スマホを忘れて店舗の端末で打刻した日です。押すと写真を確認できます",
+    className: "bg-sky-100 text-sky-700 hover:bg-sky-200",
+  },
+  SELFIE: {
+    label: "🤳 自撮り",
+    title: "自撮り打刻",
+    tooltip: "QRを使えないときに、自分のスマホで位置情報と顔写真をつけて打刻した日です。押すと写真を確認できます",
+    className: "bg-teal-100 text-teal-700 hover:bg-teal-200",
+  },
+} as const;
 
 function KioskPhoto({ eventId }: { eventId: string }) {
   const [src, setSrc] = useState<string | null>(null);
@@ -50,18 +70,38 @@ function KioskPhoto({ eventId }: { eventId: string }) {
 }
 
 export function KioskPhotoBadge({ punches, dateLabel }: { punches: KioskPunchInfo[]; dateLabel: string }) {
+  const kiosk = punches.filter((p) => (p.via ?? "KIOSK") === "KIOSK");
+  const selfie = punches.filter((p) => p.via === "SELFIE");
+  return (
+    <>
+      <PhotoBadge kind="KIOSK" punches={kiosk} dateLabel={dateLabel} />
+      <PhotoBadge kind="SELFIE" punches={selfie} dateLabel={dateLabel} />
+    </>
+  );
+}
+
+function PhotoBadge({
+  kind,
+  punches,
+  dateLabel,
+}: {
+  kind: keyof typeof BADGE_KINDS;
+  punches: KioskPunchInfo[];
+  dateLabel: string;
+}) {
   const [open, setOpen] = useState(false);
   if (punches.length === 0) return null;
+  const meta = BADGE_KINDS[kind];
 
   return (
     <>
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex items-center rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-medium text-sky-700 hover:bg-sky-200 print:hidden"
-        title="スマホを忘れて店舗の端末で打刻した日です。押すと写真を確認できます"
+        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium print:hidden ${meta.className}`}
+        title={meta.tooltip}
       >
-        📷 店舗端末
+        {meta.label}
       </button>
       {open && (
         <div
@@ -75,7 +115,9 @@ export function KioskPhotoBadge({ punches, dateLabel }: { punches: KioskPunchInf
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-base font-semibold">{dateLabel} 店舗端末での打刻</h2>
+              <h2 className="text-base font-semibold">
+                {dateLabel} {meta.title}
+              </h2>
               <button type="button" onClick={() => setOpen(false)} className="text-sm text-primary underline">
                 閉じる
               </button>
@@ -85,6 +127,11 @@ export function KioskPhotoBadge({ punches, dateLabel }: { punches: KioskPunchInf
                 <li key={p.eventId}>
                   <p className="mb-1 text-sm font-medium">
                     {CLOCK_EVENT_LABELS[p.type]} {p.time}
+                    {p.distanceMeters != null && (
+                      <span className="ml-2 text-xs font-normal text-muted">
+                        店舗から約{Math.round(p.distanceMeters)}m
+                      </span>
+                    )}
                   </p>
                   {p.hasPhoto ? (
                     <KioskPhoto eventId={p.eventId} />

@@ -16,14 +16,10 @@ import { resolveFeatures } from "@/lib/auth/features";
 import { todayString, nowTimeString } from "@/lib/utils/time";
 import { toQrKind } from "@/lib/qr";
 import { toClockEventType, CLOCK_EVENT_LABELS } from "@/lib/attendance/clock";
-import {
-  getClockStatus,
-  validatePunch,
-  deriveAndSaveAttendance,
-  NO_QR_PENDING,
-} from "@/lib/attendance/clock-service";
+import { NO_QR_PENDING } from "@/lib/attendance/clock-service";
+import { registerPunch } from "@/lib/attendance/punch-service";
 import { distanceMeters } from "@/lib/geo";
-import { resolveClockDepartment, checkGps, calcLateMinutes, lockUserForPunch } from "../_shared";
+import { resolveClockDepartment, checkGps, calcLateMinutes } from "../_shared";
 import type { PunchState } from "@/app/(app)/clock/types";
 
 const emptyState: Omit<PunchState, "error" | "success"> = {
@@ -125,39 +121,23 @@ export async function POST(request: Request) {
   const date = todayString();
   const reason = String(formData.get("reason") ?? "").trim().slice(0, 200) || null;
 
-  // トランザクション内で打刻を拒否した場合はその理由、登録できた場合は打刻IDを返す
-  type Outcome = { punchError: string } | { eventId: string };
-
   let eventId: string;
   try {
-    const outcome = await prisma.$transaction<Outcome>(
-      async (tx) => {
-        await lockUserForPunch(tx, viewer.id);
-        const status = await getClockStatus(viewer.id, date, tx);
-        const punchError = validatePunch(status, type);
-        if (punchError) return { punchError };
-
-        const created = await tx.clockEvent.create({
-          data: {
-            userId: viewer.id,
-            type,
-            reason,
-            date,
-            time,
-            latitude: lat,
-            longitude: lng,
-            distanceMeters: distance,
-            departmentId,
-            approval: noQr ? NO_QR_PENDING : null,
-          },
-        });
-        await deriveAndSaveAttendance(viewer.id, date, tx);
-        return { eventId: created.id };
-      },
-      { maxWait: 5_000, timeout: 15_000 },
-    );
-    if ("punchError" in outcome) {
-      return NextResponse.json<PunchState>({ error: outcome.punchError, success: false, ...emptyState });
+    const outcome = await registerPunch({
+      userId: viewer.id,
+      date,
+      time,
+      departmentId,
+      choice: { kind: "fixed", type },
+      reason,
+      latitude: lat,
+      longitude: lng,
+      distanceMeters: distance,
+      approval: noQr ? NO_QR_PENDING : null,
+    });
+    if (!outcome.ok) {
+      const error = outcome.reason === "invalid" ? outcome.error : "打刻できませんでした";
+      return NextResponse.json<PunchState>({ error, success: false, ...emptyState });
     }
     eventId = outcome.eventId;
   } catch (e) {

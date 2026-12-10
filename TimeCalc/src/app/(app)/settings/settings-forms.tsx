@@ -29,6 +29,7 @@ import {
   updateDepartmentGpsAction,
   updateDepartmentQrKindsAction,
   updateDepartmentKioskPunchAction,
+  updateDepartmentSelfiePunchAction,
   updateDepartmentQrModeAction,
 } from "./client-actions";
 import type { SettingsFormState } from "./types";
@@ -648,6 +649,7 @@ export interface DepartmentWithGps {
   attendQrEnabled: boolean;
   outingQrEnabled: boolean;
   kioskPunchEnabled: boolean;
+  selfiePunchEnabled: boolean;
 }
 
 /** 会社（グループ会社）管理 */
@@ -925,6 +927,76 @@ function DepartmentKioskPunchRow({
   );
 }
 
+/**
+ * QR必須のスタッフが、店舗の半径内で顔写真を撮れば自分のスマホから打刻できるかの設定行。
+ * 店舗の座標・半径が未設定の部署では有効にできない（サーバー側でも拒否する）。
+ */
+function DepartmentSelfiePunchRow({
+  department,
+  photoStorageReady,
+  onSaved,
+}: {
+  department: {
+    id: string;
+    selfiePunchEnabled: boolean;
+    latitude: number | null;
+    longitude: number | null;
+    allowedRadiusMeters: number | null;
+  };
+  photoStorageReady: boolean;
+  onSaved?: () => void;
+}) {
+  const [state, formAction, pending] = useActionState(updateDepartmentSelfiePunchAction, initialState);
+  const hasLocation =
+    department.latitude != null && department.longitude != null && department.allowedRadiusMeters != null;
+
+  useEffect(() => {
+    if (state.success && !state.error) onSaved?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.success, state.error]);
+
+  return (
+    <form action={formAction} className="mt-2 flex flex-wrap items-center gap-4">
+      <input type="hidden" name="id" value={department.id} />
+      <label className={`flex items-center gap-1.5 text-sm ${hasLocation ? "" : "text-muted"}`}>
+        <input
+          type="checkbox"
+          name="selfiePunchEnabled"
+          defaultChecked={department.selfiePunchEnabled}
+          disabled={!hasLocation && !department.selfiePunchEnabled}
+          className="h-4 w-4 rounded border-border accent-[var(--primary)]"
+        />
+        GPS＋自撮り打刻（QRが使えないときに、店舗の近くで顔写真を撮って打刻）
+      </label>
+      <button
+        type="submit"
+        disabled={pending || (!hasLocation && !department.selfiePunchEnabled)}
+        className={buttonSecondaryClass}
+      >
+        {pending ? "保存中..." : "保存"}
+      </button>
+      <p className="w-full text-xs text-muted">
+        QR必須のスタッフの打刻画面に「自撮りで打刻」が表示されます。許容半径の外では打刻できません。写真は90日で自動削除されます。
+        {!hasLocation && (
+          <span className="text-amber-700"> 先に上の緯度・経度・許容半径を設定してください。</span>
+        )}
+        {!photoStorageReady && (
+          <span className="text-amber-700">
+            {" "}
+            現在は写真の保存先（R2）が未設定のため、ONにしても利用できません。
+          </span>
+        )}
+      </p>
+      {state.error && (
+        <p className="w-full rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{state.error}</p>
+      )}
+      {state.success && !state.error && (
+        <p className="w-full rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">保存しました</p>
+      )}
+    </form>
+  );
+}
+
 /** 部署のQR表示画面に表示するQRの種類を選ぶ行 */
 function DepartmentQrKindsRow({
   department,
@@ -1151,6 +1223,7 @@ export function DepartmentManager({
             <DepartmentQrModeRow department={d} onSaved={onSaved} />
             <DepartmentQrKindsRow department={d} onSaved={onSaved} />
             <DepartmentKioskPunchRow department={d} photoStorageReady={photoStorageReady} onSaved={onSaved} />
+            <DepartmentSelfiePunchRow department={d} photoStorageReady={photoStorageReady} onSaved={onSaved} />
           </li>
         ))}
         {departments.length === 0 && (

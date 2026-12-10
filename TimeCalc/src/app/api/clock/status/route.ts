@@ -12,6 +12,7 @@ import {
 } from "@/lib/attendance/clock-service";
 import { todayString } from "@/lib/utils/time";
 import { dailyQrToken, toQrKind } from "@/lib/qr";
+import { isPhotoStorageReady } from "@/lib/storage/photo-storage";
 import type { ClockStatusResponse } from "@/app/(app)/clock/types";
 
 export async function GET(request: Request) {
@@ -83,7 +84,17 @@ export async function GET(request: Request) {
     qrTokenError,
     needsGuidance,
     clockMode: features.clockMode,
+    selfiePunchAvailable: await isSelfiePunchAvailable(me?.departmentId ?? null, features.clockMode),
   };
 
   return NextResponse.json(body);
+}
+
+/** GPS＋自撮り打刻を出すか（判定は /api/clock/selfie-punch と同じ条件） */
+async function isSelfiePunchAvailable(homeDepartmentId: string | null, clockMode: string): Promise<boolean> {
+  if (clockMode === "free" || !homeDepartmentId || !isPhotoStorageReady()) return false;
+  const d = await prisma.department.findUnique({ where: { id: homeDepartmentId } });
+  return Boolean(
+    d?.selfiePunchEnabled && d.latitude != null && d.longitude != null && d.allowedRadiusMeters != null,
+  );
 }

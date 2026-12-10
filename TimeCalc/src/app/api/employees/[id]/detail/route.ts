@@ -113,9 +113,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const list = eventsByDate.get(e.date) ?? [];
     list.push({ type: e.type as ClockEventType, time: e.time });
     eventsByDate.set(e.date, list);
-    if (e.via === "KIOSK") {
+    if (e.via === "KIOSK" || e.via === "SELFIE") {
       const kiosk = kioskByDate.get(e.date) ?? [];
-      kiosk.push({ eventId: e.id, type: e.type as ClockEventType, time: e.time, hasPhoto: e.photoKey !== null });
+      kiosk.push({
+        eventId: e.id,
+        type: e.type as ClockEventType,
+        time: e.time,
+        hasPhoto: e.photoKey !== null,
+        via: e.via,
+        distanceMeters: e.via === "SELFIE" ? e.distanceMeters : null,
+      });
       kioskByDate.set(e.date, kiosk);
     }
   }

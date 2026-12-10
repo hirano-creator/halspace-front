@@ -64,6 +64,9 @@ model Department {
   outingQrEnabled     Boolean      @default(true) // 外出・戻りQRをQR表示画面に表示するか
   kioskKey            String?      @unique // キオスク表示用の秘密キー（NULL=未発行）。URL: /qr/[kioskKey]
   kioskPunchEnabled   Boolean      @default(false) // trueの場合、キオスク画面からスマホを忘れたスタッフが顔写真つきで打刻できる
+  // GPS＋自撮り打刻を許可する（QR必須のスタッフが、店舗の半径内で顔写真を撮れば自分のスマホから打刻できる）。
+  // 店舗の座標・半径が設定済みの部署だけ有効にできる
+  selfiePunchEnabled  Boolean      @default(false)
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
   users               User[]

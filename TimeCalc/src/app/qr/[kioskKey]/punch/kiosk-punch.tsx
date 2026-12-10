@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CLOCK_EVENT_LABELS, type ClockEventType } from "@/lib/attendance/clock";
 import { inputClass } from "@/components/ui";
 import { BigClock } from "@/components/qr/big-clock";
+import { captureJpeg } from "@/lib/photo/capture";
 import type { KioskPunchResponse, KioskStaff, KioskStaffResponse, KioskStatusResponse } from "./types";
 
 type Step =
@@ -22,9 +23,6 @@ const RESULT_RESET_MS = 5_000;
 /** 確認画面で操作がないとき最初の画面へ戻るまで（ms） */
 const IDLE_RESET_MS = 30_000;
 const COUNTDOWN_SECONDS = 3;
-/** 撮影画像の長辺（px）。顔が判別できれば十分なので小さくして通信量を抑える */
-const PHOTO_MAX_SIDE = 480;
-const PHOTO_MAX_BYTES = 300 * 1024;
 
 const PHASE_LABELS: Record<KioskStatusResponse["phase"], string> = {
   beforeWork: "勤務前",
@@ -74,22 +72,6 @@ function panelColor(step: Step): string {
     default:
       return NEUTRAL_PANEL;
   }
-}
-
-function captureJpeg(video: HTMLVideoElement): Promise<Blob | null> {
-  const w = video.videoWidth;
-  const h = video.videoHeight;
-  if (!w || !h) return Promise.resolve(null);
-  const scale = Math.min(1, PHOTO_MAX_SIDE / Math.max(w, h));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(w * scale);
-  canvas.height = Math.round(h * scale);
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return Promise.resolve(null);
-  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-  const toBlob = (quality: number) =>
-    new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
-  return toBlob(0.7).then((blob) => (blob && blob.size > PHOTO_MAX_BYTES ? toBlob(0.4) : blob));
 }
 
 export function KioskPunch({ kioskKey, departmentName }: { kioskKey: string; departmentName: string }) {

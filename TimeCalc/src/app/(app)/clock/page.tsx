@@ -14,6 +14,7 @@ import { ClockButtons } from "./clock-buttons";
 import { AutoPunch } from "./auto-punch";
 import { RealtimeClock } from "@/components/realtime-clock";
 import { Timeline } from "./timeline";
+import { SelfiePunch } from "./selfie-punch";
 import type { ClockStatusResponse } from "./types";
 
 /** フェーズごとの状態表示（ラベルと色） */
@@ -213,9 +214,13 @@ export default function ClockPage() {
           </Link>
         )}
 
-        {/* QR必須の設定のスタッフが、QRを読めずに打刻画面を開いたときの逃げ道 */}
+        {/* QR必須の設定のスタッフが、QRを読めずに打刻画面を開いたときの逃げ道。
+            確かめられる順に「自撮り（位置＋顔写真ですぐ反映）」→「承認待ち」を出す */}
         {data.clockMode !== "free" && (data.needsGuidance || data.qrTokenError) && (
-          <NoQrPunch status={data.status} onPunched={refetch} />
+          <>
+            {data.selfiePunchAvailable && <SelfiePunch status={data.status} onPunched={refetch} />}
+            <NoQrPunch status={data.status} onPunched={refetch} />
+          </>
         )}
       </Card>
 

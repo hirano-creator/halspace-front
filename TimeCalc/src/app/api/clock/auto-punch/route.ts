@@ -10,8 +10,8 @@ import { requireApiUser } from "@/lib/auth/api-guard";
 import { resolveFeatures } from "@/lib/auth/features";
 import { todayString, nowTimeString } from "@/lib/utils/time";
 import { CLOCK_EVENT_LABELS, type ClockEventType } from "@/lib/attendance/clock";
-import { deriveAndSaveAttendance, getClockStatus } from "@/lib/attendance/clock-service";
-import { resolveClockDepartment, checkGps, calcLateMinutes, lockUserForPunch } from "../_shared";
+import { registerPunch } from "@/lib/attendance/punch-service";
+import { resolveClockDepartment, checkGps, calcLateMinutes } from "../_shared";
 import type { AutoPunchState } from "@/app/(app)/clock/types";
 
 const emptyAutoState: Omit<AutoPunchState, "error" | "success"> = {
@@ -22,9 +22,6 @@ const emptyAutoState: Omit<AutoPunchState, "error" | "success"> = {
   alreadyPunched: false,
   confirmOut: false,
 };
-
-/** 直近の打刻からこの時間内は自動打刻を実行しない（リロード等による誤打刻防止） */
-const AUTO_PUNCH_GUARD_MS = 2 * 60 * 1000;
 
 export async function POST(request: Request) {
   const auth = await requireApiUser(request);
@@ -74,69 +71,37 @@ export async function POST(request: Request) {
   const time = nowTimeString();
   const date = todayString();
 
-  // トランザクション内で「打刻しない」と判断した場合の応答（そのまま返す）
-  type Outcome = { response: AutoPunchState } | { eventId: string; type: ClockEventType };
-
   let eventId: string;
   let type: ClockEventType;
   try {
-    const outcome = await prisma.$transaction<Outcome>(
-      async (tx) => {
-        await lockUserForPunch(tx, viewer.id);
-
-        // 打刻忘れで日付が変わった場合も当日は「勤務外」から始まるため（getClockStatus 参照）、
-        // 前日の未退勤を引きずって初回スキャンが退勤になることはない
-        const status = await getClockStatus(viewer.id, date, tx);
-        const last = status.lastEvent;
-
-        if (last && !force && Date.now() - last.timestamp.getTime() < AUTO_PUNCH_GUARD_MS) {
-          return {
-            response: {
-              error: null,
-              success: false,
-              punchedLabel: CLOCK_EVENT_LABELS[last.type],
-              punchedTime: last.time,
-              lateMinutes: 0,
-              eventId: last.id,
-              alreadyPunched: true,
-              confirmOut: false,
-            },
-          };
-        }
-
-        const phase = status.phase;
-        let nextType: ClockEventType;
-        if (phase === "beforeWork" || phase === "offWork") {
-          nextType = "IN";
-        } else if (phase === "working") {
-          nextType = "OUT";
-        } else {
-          // 外出中: 退勤の意図か戻り忘れかを機械的に判断できないため、確認を挟む
-          if (!confirmed) {
-            return { response: { error: null, success: false, ...emptyAutoState, confirmOut: true } };
-          }
-          nextType = "OUT";
-        }
-
-        const created = await tx.clockEvent.create({
-          data: {
-            userId: viewer.id,
-            type: nextType,
-            reason: null,
-            date,
-            time,
-            latitude: lat,
-            longitude: lng,
-            distanceMeters: gps.distance,
-            departmentId: department?.id ?? null,
-          },
+    const outcome = await registerPunch({
+      userId: viewer.id,
+      date,
+      time,
+      departmentId: department?.id ?? null,
+      choice: { kind: "auto", force, confirmed },
+      latitude: lat,
+      longitude: lng,
+      distanceMeters: gps.distance,
+    });
+    if (!outcome.ok) {
+      if (outcome.reason === "recent") {
+        return NextResponse.json<AutoPunchState>({
+          error: null,
+          success: false,
+          punchedLabel: CLOCK_EVENT_LABELS[outcome.last.type],
+          punchedTime: outcome.last.time,
+          lateMinutes: 0,
+          eventId: outcome.last.id,
+          alreadyPunched: true,
+          confirmOut: false,
         });
-        await deriveAndSaveAttendance(viewer.id, date, tx);
-        return { eventId: created.id, type: nextType };
-      },
-      { maxWait: 5_000, timeout: 15_000 },
-    );
-    if ("response" in outcome) return NextResponse.json<AutoPunchState>(outcome.response);
+      }
+      if (outcome.reason === "confirmOut") {
+        return NextResponse.json<AutoPunchState>({ error: null, success: false, ...emptyAutoState, confirmOut: true });
+      }
+      return NextResponse.json<AutoPunchState>({ error: outcome.error, success: false, ...emptyAutoState });
+    }
     eventId = outcome.eventId;
     type = outcome.type;
   } catch (e) {

@@ -71,6 +71,7 @@ export async function GET(request: Request) {
       attendQrEnabled: d.attendQrEnabled,
       outingQrEnabled: d.outingQrEnabled,
       kioskPunchEnabled: d.kioskPunchEnabled,
+      selfiePunchEnabled: d.selfiePunchEnabled,
     })),
     photoStorageReady: isPhotoStorageReady(),
     overrideKeys: overrideRows.map((row) => row.key),

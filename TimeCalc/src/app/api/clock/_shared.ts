@@ -1,7 +1,7 @@
 // /api/clock/* の各Route Handlerが共有するロジック
 // （route.ts以外はNext.jsのルーティング対象にならないため、ここに集約する）
 
-import type { Department, Prisma } from "@/generated/prisma/client";
+import type { Department } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import type { ClockMode } from "@/lib/auth/features";
 import { distanceMeters } from "@/lib/geo";
@@ -73,15 +73,8 @@ export async function resolveClockDepartment(
   return { ok: true, department };
 }
 
-/**
- * 同じユーザーの打刻処理をトランザクション内で直列化する（PostgreSQL の advisory lock）。
- * 同じキーで待っている別のトランザクションは、先行側がコミット/ロールバックするまで進めない。
- * ロックはトランザクション終了で自動的に外れる。行ロックと違い対象行が無くても（初回の打刻でも）効く。
- */
-export async function lockUserForPunch(tx: Prisma.TransactionClient, userId: string): Promise<void> {
-  // pg_advisory_xact_lock は void を返し $queryRaw では読み取れない（P2010）ので $executeRaw で実行する
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}))`;
-}
+// ロックは打刻の登録処理（punch-service）と同じものを使う。既存の import 先を変えないための再エクスポート
+export { lockUserForPunch } from "@/lib/attendance/punch-service";
 
 /** GPS必須（スタッフのgpsCheckEnabled かつ 部署に座標設定あり）の場合に現在地を検証する */
 export function checkGps(
