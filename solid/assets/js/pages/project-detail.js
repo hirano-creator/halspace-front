@@ -986,6 +986,21 @@ function canSetStatus(status, opts) {
 /* viewer.html の OFFICE_KIND と揃えること */
 const OFFICE_PREVIEW_EXTS = ['xlsx', 'xlsm', 'xls', 'csv', 'docx', 'docm', 'doc', 'pptx', 'pptm', 'ppt'];
 
+/* ファイル一覧の並び順。同じフォルダの中では STL・STEP → PDF → その他（SLDPRT 等）の順に上へ並べ、
+   同じ種類どうしは名前順。サブフォルダの中身がばらけないよう、まずフォルダのパスで分ける */
+const FILE_LIST_EXT_RANK = { stl: 0, step: 0, stp: 0, pdf: 1 };
+function compareFilesForList(a, b) {
+  const dirOf = f => {
+    const p = f.relative_path || '';
+    const i = p.lastIndexOf('/');
+    return i >= 0 ? p.slice(0, i) : '';
+  };
+  const rankOf = f => FILE_LIST_EXT_RANK[(f.file_name || '').split('.').pop().toLowerCase()] ?? 2;
+  return dirOf(a).localeCompare(dirOf(b))
+    || rankOf(a) - rankOf(b)
+    || (a.file_name || '').localeCompare(b.file_name || '');
+}
+
 function renderFileSection(area, files, opts = {}) {
   const {
     canDelete = false, showAdminBtns = false, showModelerBtns = false,
@@ -1007,8 +1022,8 @@ function renderFileSection(area, files, opts = {}) {
     if (!folderGroups.has(top)) folderGroups.set(top, []);
     folderGroups.get(top).push(f);
   });
-  rootFiles.sort((a, b) => a.file_name.localeCompare(b.file_name));
-  folderGroups.forEach(list => list.sort((a, b) => (a.relative_path || '').localeCompare(b.relative_path || '')));
+  rootFiles.sort(compareFilesForList);
+  folderGroups.forEach(list => list.sort(compareFilesForList));
   const folderEntries = [...folderGroups.entries()];
 
   function renderFileItem(f, indentPx) {
