@@ -2741,6 +2741,32 @@ async function renderVersions() {
 }
 
 /* ────────────────────────────────
+   関連・類似ファイルのカード（B案: サムネを主役にした2列カード）
+   「関連」「類似」タブと「関連ファイルを追加」の検索結果で共通に使う。
+   サムネは thumbId の枠へ loadOneRelationThumb が後から差し込む。
+   ──────────────────────────────── */
+function fdRelCardHtml(f, { thumbId, tag = 'a', overlay = '', meta = '' }) {
+  const ext = (f.file_name || '').split('.').pop();
+  const extLabel = ext && ext !== f.file_name && ext.length <= 5 ? ext.toUpperCase() : '';
+  const open = tag === 'a'
+    ? `<a class="rel-card" href="file-detail.html?id=${encodeURIComponent(f.id)}" data-id="${f.id}">`
+    : `<div class="rel-card" role="button" tabindex="0" data-id="${f.id}">`;
+  return `${open}
+      <div class="rel-thumb" id="${thumbId}">
+        <i class="${wnFileIconClass(f.mime_type)}"></i>
+        ${extLabel ? `<span class="rel-ext">${h(extLabel)}</span>` : ''}
+        ${overlay}
+      </div>
+      <div class="rel-cap">
+        <div class="rel-name" title="${h(f.file_name)}">${h(f.file_name)}</div>
+        ${meta ? `<div class="rel-meta">${meta}</div>` : ''}
+      </div>
+    </${tag}>`;
+}
+
+const FD_REL_DONE_BTN = '<span class="rel-btn done" title="関連済み"><i class="fa-solid fa-check"></i></span>';
+
+/* ────────────────────────────────
    類似ファイル
    ──────────────────────────────── */
 async function loadSimilarFiles() {
@@ -2757,28 +2783,24 @@ async function loadSimilarFiles() {
   if (badge) { badge.textContent = files.length; badge.classList.add('show'); }
 
   const linked = new Set(relationsCache.map(r => r.id));
-  list.innerHTML = files.map(f => `
-    <a class="similar-item" href="file-detail.html?id=${f.id}">
-      <span class="thumb"><i class="${wnFileIconClass(f.mime_type)}"></i></span>
-      <div style="min-width:0;">
-        <div class="name" title="${h(f.file_name)}">${h(f.file_name)}</div>
-        <div class="meta"><span class="score">類似 ${Math.round(f.similarity * 100)}%</span>${wnFormatSize(f.file_size)}</div>
-      </div>
-      ${linked.has(f.id)
-        ? '<span class="similar-link-btn done"><i class="fa-solid fa-check"></i> 関連済み</span>'
-        : `<button type="button" class="similar-link-btn" data-id="${f.id}"><i class="fa-solid fa-link"></i> 関連に追加</button>`}
-    </a>
-  `).join('');
+  list.innerHTML = `<div class="rel-grid">${files.map(f => fdRelCardHtml(f, {
+    thumbId: `sim-thumb-${f.id}`,
+    overlay: `<span class="rel-pct">類似 ${Math.round(f.similarity * 100)}%</span>` + (linked.has(f.id)
+      ? FD_REL_DONE_BTN
+      : `<button type="button" class="rel-btn" data-id="${f.id}" title="関連に追加" aria-label="関連に追加"><i class="fa-solid fa-link"></i></button>`),
+    meta: wnFormatSize(f.file_size),
+  })).join('')}</div>`;
+  files.forEach(f => loadOneRelationThumb(f, `sim-thumb-${f.id}`).catch(() => {}));
 
   /* 「関連に追加」：類似ファイルをそのまま関連付ける（リンク遷移はさせない） */
-  list.querySelectorAll('button.similar-link-btn').forEach(btn => {
+  list.querySelectorAll('button.rel-btn').forEach(btn => {
     btn.addEventListener('click', async e => {
       e.preventDefault();
       e.stopPropagation();
       btn.disabled = true;
       const result = await wnAddRelation(fileId, parseInt(btn.dataset.id));
       if (result) {
-        btn.outerHTML = '<span class="similar-link-btn done"><i class="fa-solid fa-check"></i> 関連済み</span>';
+        btn.outerHTML = FD_REL_DONE_BTN;
         await loadRelations();
         wnShowToast('関連ファイルに追加しました', 'success');
       } else {
@@ -4237,27 +4259,16 @@ function renderRelations() {
     return;
   }
 
-  list.innerHTML = relationsCache.map(r => `
-    <a href="file-detail.html?id=${r.id}" class="relation-item" data-id="${r.id}">
-      <div class="relation-item-thumb-wrap" id="rel-thumb-${r.id}">
-        <i class="relation-item-icon ${wnFileIconClass(r.mime_type)}"></i>
-      </div>
-      <div class="relation-item-footer">
-        <span class="relation-item-name" title="${h(r.file_name)}">${h(r.file_name)}</span>
-        <div class="relation-item-meta">
-          ${r.updated_at || r.created_at ? wnFormatDate(r.updated_at || r.created_at) : ''}
-        </div>
-      </div>
-      <button class="relation-item-del" data-relation-id="${r.relation_id}" title="関連を解除">
-        <i class="fa-solid fa-xmark"></i>
-      </button>
-    </a>
-  `).join('');
+  list.innerHTML = `<div class="rel-grid">${relationsCache.map(r => fdRelCardHtml(r, {
+    thumbId: `rel-thumb-${r.id}`,
+    overlay: `<button type="button" class="rel-btn del" data-relation-id="${r.relation_id}" title="関連を解除" aria-label="関連を解除"><i class="fa-solid fa-xmark"></i></button>`,
+    meta: r.updated_at || r.created_at ? wnFormatDate(r.updated_at || r.created_at) : '',
+  })).join('')}</div>`;
 
   loadRelationThumbnails();
 
   /* 削除ボタン */
-  list.querySelectorAll('.relation-item-del').forEach(btn => {
+  list.querySelectorAll('.rel-btn.del').forEach(btn => {
     btn.addEventListener('click', async e => {
       e.preventDefault();
       e.stopPropagation();
@@ -4322,8 +4333,33 @@ function loadRelationThumbnails() {
   relationsCache.forEach(r => loadOneRelationThumb(r).catch(() => {}));
 }
 
-async function loadOneRelationThumb(r) {
-  const wrapEl = document.getElementById(`rel-thumb-${r.id}`);
+/* PDF の描画など重い生成を同時に走らせすぎない（類似・関連・検索結果で十数件が一度に来る） */
+const fdRelThumbQueue = { running: 0, waiting: [] };
+async function fdRelThumbSlot(fn) {
+  if (fdRelThumbQueue.running >= 2) await new Promise(r => fdRelThumbQueue.waiting.push(r));
+  fdRelThumbQueue.running++;
+  try { return await fn(); }
+  finally {
+    fdRelThumbQueue.running--;
+    fdRelThumbQueue.waiting.shift()?.();
+  }
+}
+
+/* サーバー保存型サムネ（一覧で作られた約400pxのJPEG）。無ければ null */
+async function fdFetchServerThumb(id, updatedAt) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const res = await fetch(wnThumbUrl(id, updatedAt), { signal: ctl.signal });
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return blob && blob.size > 0 ? blob : null;
+  } catch { return null; }
+  finally { clearTimeout(timer); }
+}
+
+async function loadOneRelationThumb(r, wrapId = `rel-thumb-${r.id}`) {
+  const wrapEl = document.getElementById(wrapId);
   if (!wrapEl) return;
 
   const ext = (r.file_name || '').split('.').pop().toLowerCase();
@@ -4332,17 +4368,20 @@ async function loadOneRelationThumb(r) {
   const isDoc = mime === 'application/pdf' || ext === 'pdf'
              || ['xlsx','xls','xlsm','docx','docm'].includes(ext);
 
+  /* 写真（JPEG/HEIC）は枠いっぱいに、図面・書類（PDF/PNG/TIFF等）は切らずに全体を見せる */
+  const isPhoto = /^image\/(jpe?g|heic|heif)$/.test(mime) || ['jpg','jpeg','heic','heif'].includes(ext);
+
   function setImg(url) {
     if (wrapEl.querySelector('img')) return;
-    if (isDoc) wrapEl.style.background = '#fff';
+    if (!isPhoto) wrapEl.style.background = '#fff';
     const img = document.createElement('img');
     img.alt = '';
-    img.style.objectFit      = isDoc ? 'contain' : 'cover';
+    img.style.objectFit      = isPhoto ? 'cover' : 'contain';
     img.style.objectPosition = isDoc ? 'top center' : 'center';
     img.onload = () => {
-      const icon = wrapEl.querySelector('i');
+      const icon = wrapEl.querySelector(':scope > i');
       if (icon) icon.style.display = 'none';
-      wrapEl.appendChild(img);
+      wrapEl.prepend(img);
     };
     img.onerror = () => {};
     img.src = url;
@@ -4358,10 +4397,22 @@ async function loadOneRelationThumb(r) {
     return;
   }
 
+  /* 一覧で作ってサーバーに保存済みの小さいサムネがあれば、それを使う
+     （数MBの原画像やPDFを丸ごと取りに行かずに済む） */
+  const serverBlob = await fdFetchServerThumb(r.id, r.updated_at ?? r.created_at);
+  if (serverBlob) {
+    await RelationThumbCache.set(cacheKey, serverBlob);
+    const url = URL.createObjectURL(serverBlob);
+    relationThumbMem[cacheKey] = url;
+    setImg(url);
+    return;
+  }
+
   const directUrl = wnPublicViewUrl(r.id);
   let blob = null;
 
-  try {
+  try { blob = await fdRelThumbSlot(async () => {
+    let blob = null;
     if (wnIsTiff(r.file_name, mime)) {
       const res = await fetch(directUrl);
       if (!res.ok) return;
@@ -4403,7 +4454,8 @@ async function loadOneRelationThumb(r) {
       fdThumbEnhance(out);
       blob = await new Promise(res => out.toBlob(res, 'image/jpeg', 0.90));
     }
-  } catch { return; }
+    return blob;
+  }); } catch { return; }
 
   if (!blob) return;
   await RelationThumbCache.set(cacheKey, blob);
@@ -4503,18 +4555,23 @@ async function searchRelationCandidates(query) {
     return;
   }
 
-  results.innerHTML = filtered.slice(0, 20).map(f => `
-    <div class="relation-search-row" data-id="${f.id}">
-      <i class="${wnFileIconClass(f.mime_type)}" style="color:var(--accent);width:16px;text-align:center;flex-shrink:0;"></i>
-      <span class="relation-search-row-name" title="${h(f.file_name)}">${h(f.file_name)}</span>
-      <span class="relation-search-row-meta">v${f.version}</span>
-    </div>
-  `).join('');
+  const shown = filtered.slice(0, 20);
+  results.innerHTML = `<div class="rel-grid">${shown.map(f => fdRelCardHtml(f, {
+    thumbId: `rsr-thumb-${f.id}`,
+    tag: 'div',
+    overlay: '<span class="rel-btn" aria-hidden="true"><i class="fa-solid fa-plus"></i></span>',
+    meta: [f.updated_at || f.created_at ? wnFormatDate(f.updated_at || f.created_at) : '', f.version > 1 ? `v${f.version}` : '']
+      .filter(Boolean).join(' · '),
+  })).join('')}</div>`;
+  shown.forEach(f => loadOneRelationThumb(f, `rsr-thumb-${f.id}`).catch(() => {}));
 
-  results.querySelectorAll('.relation-search-row').forEach(row => {
-    row.addEventListener('click', async () => {
+  results.querySelectorAll('.rel-card').forEach(row => {
+    const add = async () => {
+      if (row.classList.contains('busy')) return;
+      row.classList.add('busy');
       const relatedId = parseInt(row.dataset.id);
       const result = await wnAddRelation(fileId, relatedId);
+      row.classList.remove('busy');
       if (result) {
         document.getElementById('relationModal').classList.add('hidden');
         await loadRelations();
@@ -4524,7 +4581,9 @@ async function searchRelationCandidates(query) {
       } else {
         wnShowToast('追加に失敗しました（既に追加済みかもしれません）', 'danger');
       }
-    });
+    };
+    row.addEventListener('click', add);
+    row.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); add(); } });
   });
 }
 

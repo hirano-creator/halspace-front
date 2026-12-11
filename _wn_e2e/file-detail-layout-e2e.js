@@ -15,7 +15,7 @@ const http = require('http');
 const fs   = require('fs');
 const path = require('path');
 
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = path.resolve(process.env.WN_ROOT || path.resolve(__dirname, '..'));
 const PORT = 8796;
 const BASE = `http://127.0.0.1:${PORT}/whatsno`;
 const SHOTS = path.join(__dirname, 'shots');
@@ -195,15 +195,15 @@ const HEAD_PROBE = () => {
     await page.click('#fdTagModal [data-fd-close]');
 
     /* 関連・類似 */
-    check('関連タブに関連ファイルが出る', (await page.$$('#relationList .relation-item')).length === 1);
+    check('関連タブに関連ファイルが出る', (await page.$$('#relationList .rel-card')).length === 1);
     await page.click('#tabSimilarBtn');
-    const sims = await page.$$eval('#similarList .similar-item', els => els.length);
+    const sims = await page.$$eval('#similarList .rel-card', els => els.length);
     check('類似タブに類似ファイルが出る', sims === 2 && (await page.textContent('#similarBadge')) === '2', `${sims}件`);
-    await page.click('#similarList button.similar-link-btn');
+    await page.click('#similarList button.rel-btn');
     await page.waitForTimeout(400);
-    const done = await page.$$eval('#similarList .similar-link-btn.done', els => els.length);
+    const done = await page.$$eval('#similarList .rel-btn.done', els => els.length);
     await page.click('#tabRelationBtn');
-    const rels = (await page.$$('#relationList .relation-item')).length;
+    const rels = (await page.$$('#relationList .rel-card')).length;
     check('類似の「関連に追加」で関連付けされ、関連タブに増える', calls.addRelation === 1 && done === 1 && rels === 2,
       `POST=${calls.addRelation} 済=${done} 関連=${rels}`);
     check('コメント件数がカード見出しに出る', (await page.textContent('#commentBadge')) === '1');
