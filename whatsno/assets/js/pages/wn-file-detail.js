@@ -4489,8 +4489,10 @@ function renderRelationSuggestions() {
 
   if (!suggestionsCache.length) return;
 
-  /* 候補（A案）: 関連・類似と同じ2列カード。点線の枠と理由の札で「まだ関連ではない」ことを示す */
-  const SUGGEST_REASON = { name: '名前が近い', content: '中身の文字が一致' };
+  /* 候補（A案）: 類似と同じ2列カード。点線の枠で「まだ関連ではない」ことを示す。
+     右カラムが細いとカードは110px前後まで縮むので、×はサムネ右上（類似の🔗と同じ位置）、
+     理由は名前の下（類似と同じ）に置き、「関連に追加」はカード幅いっぱいに使う */
+  const SUGGEST_REASON = { name: '名前が近い', content: '中身が近い' };
   const section = document.createElement('div');
   section.className = 'relation-suggest-section';
   section.innerHTML = `
@@ -4501,11 +4503,10 @@ function renderRelationSuggestions() {
     <div class="rel-grid">${suggestionsCache.map(s => fdRelCardHtml(s, {
       thumbId: `sug-thumb-${s.id}`,
       cls: 'rel-card-suggest',
-      overlay: SUGGEST_REASON[s.reason] ? `<span class="rel-reason">${SUGGEST_REASON[s.reason]}</span>` : '',
-      meta: s.updated_at || s.created_at ? wnFormatDate(s.updated_at || s.created_at) : '',
+      overlay: `<button type="button" class="rel-btn rel-suggest-ignore suggest-ignore-btn" data-id="${s.id}" title="候補から外す" aria-label="候補から外す"><i class="fa-solid fa-xmark"></i></button>`,
+      meta: SUGGEST_REASON[s.reason] || (s.updated_at || s.created_at ? wnFormatDate(s.updated_at || s.created_at) : ''),
       foot: `<div class="rel-suggest-acts">
-          <button type="button" class="rel-suggest-add suggest-add-btn" data-id="${s.id}"><i class="fa-solid fa-plus"></i> 関連に追加</button>
-          <button type="button" class="rel-suggest-ignore suggest-ignore-btn" data-id="${s.id}" title="候補から外す" aria-label="候補から外す"><i class="fa-solid fa-xmark"></i></button>
+          <button type="button" class="rel-suggest-add suggest-add-btn" data-id="${s.id}" aria-label="関連に追加"><i class="fa-solid fa-plus"></i><span class="lbl-long">関連に追加</span><span class="lbl-short">追加</span></button>
         </div>`,
     })).join('')}</div>
   `;

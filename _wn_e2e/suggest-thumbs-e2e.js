@@ -1,11 +1,11 @@
-/* ファイル詳細の関連「候補」をサムネ付きカード（A案、関連タブは1列）にしたE2E検証（バックエンドなし・APIモック）
+/* ファイル詳細の関連「候補」をサムネ付きカード（A案、関連カードは1列・候補は2列）にしたE2E検証（バックエンドなし・APIモック）
 
    確認すること:
    - 候補が関連・類似と同じ2列カードで出て、サムネ（サーバー保存済みの thumb）が入る
-   - 理由の札（名前が近い／中身の文字が一致）と日付が出る。reason が無い旧APIでも札なしで崩れない
+   - 理由（名前が近い／中身が近い）が名前の下に出る。reason が無い旧APIでは日付、どちらも無ければ空
    - 「関連に追加」を押しても詳細へ移らず、関連に入って候補から消える
    - 「×」で候補から外れ、詳細へは移らない
-   - スマホ幅でカードや「関連に追加」の文字がはみ出さない
+   - 画面幅の境目（861〜1920px）とスマホで、候補は2列のまま「関連に追加」の文字が切れず、×がファイル種別の札と重ならない
 
    実行: node _wn_e2e/suggest-thumbs-e2e.js
    別の作業コピーを確かめるときは WN_ROOT=<my-programming相当のフォルダ> を付ける。SHOT=1 で shots/sug-*.png を残す */
@@ -116,18 +116,16 @@ async function openDetail(browser, viewport) {
         count: cards.length,
         cols: getComputedStyle(grid).gridTemplateColumns.split(' ').length,
         imgs: cards.filter(c => c.querySelector('.rel-thumb img')).length,
-        reasons: cards.map(c => c.querySelector('.rel-reason')?.textContent || ''),
         metas: cards.map(c => c.querySelector('.rel-meta')?.textContent || ''),
         label: sec.querySelector('.relation-suggest-label').textContent.replace(/\s+/g, ' ').trim(),
         dashed: getComputedStyle(cards[0]).borderTopStyle,
       };
     });
     check('候補が4件のカードで出る', info.count === 4, `count=${info.count}`);
-    check('関連タブの候補は1列', info.cols === 1, `cols=${info.cols}`);
+    check('候補は2列', info.cols === 2, `cols=${info.cols}`);
     check('全カードにサムネ画像が入る', info.imgs === 4, `imgs=${info.imgs}, thumb要求=${calls.thumb}`);
-    check('理由の札が出る（旧APIは札なし）',
-      JSON.stringify(info.reasons) === JSON.stringify(['名前が近い', '名前が近い', '中身の文字が一致', '']), JSON.stringify(info.reasons));
-    check('日付が出る（旧APIは空）', info.metas[0].includes('2026') && info.metas[3] === '', JSON.stringify(info.metas));
+    check('名前の下に理由が出る（旧APIは空）',
+      JSON.stringify(info.metas) === JSON.stringify(['名前が近い', '名前が近い', '中身が近い', '']), JSON.stringify(info.metas));
     check('見出しに件数', /候補 4件/.test(info.label), info.label);
     check('候補は点線の枠', info.dashed === 'dashed', info.dashed);
     if (process.env.SHOT) await page.locator('#relationList').screenshot({ path: path.join(SHOTS, 'sug-pc.png') });
@@ -159,13 +157,38 @@ async function openDetail(browser, viewport) {
     check('PCでJSエラーなし', errors.length === 0, errors.join(' | '));
     await ctx.close();
 
-    /* ── 右カラムが細いPC（1280px）でも「関連に追加」が切れない ── */
-    const n = await openDetail(browser, { width: 1280, height: 900 });
-    const ni = await n.page.evaluate(() => [...document.querySelectorAll('.rel-suggest-add')]
-      .filter(b => b.scrollWidth > b.clientWidth + 1).length);
-    check('幅1280pxでも「関連に追加」の文字が切れない', ni === 0, `切れた数=${ni}`);
-    if (process.env.SHOT) await n.page.locator('#relationList').screenshot({ path: path.join(SHOTS, 'sug-1280.png') });
-    await n.ctx.close();
+    /* ── 画面幅の境目ごとに、候補カードが崩れないか ── */
+    const PROBE = () => {
+      const cards = [...document.querySelectorAll('.rel-card-suggest')];
+      const grid = document.querySelector('.relation-suggest-section .rel-grid');
+      const bad = [];
+      cards.forEach(c => {
+        const btn = c.querySelector('.rel-suggest-add');
+        if (btn.scrollWidth > btn.clientWidth + 1) bad.push('追加ボタンの文字切れ');
+        const x = c.querySelector('.rel-suggest-ignore').getBoundingClientRect();
+        const ext = c.querySelector('.rel-ext')?.getBoundingClientRect();
+        if (ext && !(x.bottom <= ext.top || x.left >= ext.right)) bad.push('×と種別札が重なる');
+        const cr = c.getBoundingClientRect();
+        if (x.right > cr.right + 0.5) bad.push('×がはみ出す');
+      });
+      const lbl = cards[0].querySelector('.lbl-long').offsetParent ? '関連に追加' : '追加';
+      return {
+        cols: getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+        relCols: getComputedStyle(document.querySelector('#relationList > .rel-grid, #relationList > p') ).display === 'grid'
+          ? getComputedStyle(document.querySelector('#relationList > .rel-grid')).gridTemplateColumns.split(' ').length : 0,
+        w: Math.round(cards[0].getBoundingClientRect().width), lbl, bad: [...new Set(bad)],
+        hscroll: document.documentElement.scrollWidth > window.innerWidth,
+      };
+    };
+    for (const width of [1920, 1500, 1499, 1300, 1181, 1180, 1000, 861]) {
+      const n = await openDetail(browser, { width, height: 900 });
+      const r = await n.page.evaluate(PROBE);
+      check(`幅${width}px: 候補2列・崩れなし`, r.cols === 2 && r.bad.length === 0 && !r.hscroll,
+        `カード幅=${r.w}px 表示=「${r.lbl}」 ${r.bad.join(',')}`);
+      if (process.env.SHOT && (width === 1181 || width === 1180 || width === 1920))
+        await n.page.locator('#relationList').screenshot({ path: path.join(SHOTS, `sug-${width}.png`) });
+      await n.ctx.close();
+    }
 
     /* ── スマホ ── */
     const m = await openDetail(browser, { width: 390, height: 844 });
@@ -174,7 +197,7 @@ async function openDetail(browser, viewport) {
       const over = [];
       cards.forEach(c => {
         const cr = c.getBoundingClientRect();
-        c.querySelectorAll('.rel-suggest-add, .rel-suggest-ignore, .rel-reason').forEach(el => {
+        c.querySelectorAll('.rel-suggest-add, .rel-suggest-ignore').forEach(el => {
           const r = el.getBoundingClientRect();
           if (r.right > cr.right + 0.5 || r.left < cr.left - 0.5) over.push(el.className);
           if (el.scrollWidth > el.clientWidth + 1) over.push(el.className + '(文字)');
@@ -183,6 +206,8 @@ async function openDetail(browser, viewport) {
       return { over, hscroll: document.documentElement.scrollWidth > window.innerWidth, n: cards.length };
     });
     check('スマホでボタン・札がカードからはみ出さない', mi.n === 4 && mi.over.length === 0, JSON.stringify(mi.over));
+    const mp = await m.page.evaluate(PROBE);
+    check('スマホでも候補は2列・崩れなし', mp.cols === 2 && mp.bad.length === 0, `カード幅=${mp.w}px 表示=「${mp.lbl}」 ${mp.bad.join(',')}`);
     check('スマホで横スクロールが出ない', !mi.hscroll);
     if (process.env.SHOT) {
       await m.page.locator('.relation-suggest-section').scrollIntoViewIfNeeded();
