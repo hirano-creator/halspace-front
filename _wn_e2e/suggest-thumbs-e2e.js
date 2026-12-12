@@ -1,4 +1,4 @@
-/* ファイル詳細の関連「候補」をサムネ付き2列カード（A案）にしたE2E検証（バックエンドなし・APIモック）
+/* ファイル詳細の関連「候補」をサムネ付きカード（A案、関連タブは1列）にしたE2E検証（バックエンドなし・APIモック）
 
    確認すること:
    - 候補が関連・類似と同じ2列カードで出て、サムネ（サーバー保存済みの thumb）が入る
@@ -123,7 +123,7 @@ async function openDetail(browser, viewport) {
       };
     });
     check('候補が4件のカードで出る', info.count === 4, `count=${info.count}`);
-    check('2列で並ぶ', info.cols === 2, `cols=${info.cols}`);
+    check('関連タブの候補は1列', info.cols === 1, `cols=${info.cols}`);
     check('全カードにサムネ画像が入る', info.imgs === 4, `imgs=${info.imgs}, thumb要求=${calls.thumb}`);
     check('理由の札が出る（旧APIは札なし）',
       JSON.stringify(info.reasons) === JSON.stringify(['名前が近い', '名前が近い', '中身の文字が一致', '']), JSON.stringify(info.reasons));
@@ -145,6 +145,9 @@ async function openDetail(browser, viewport) {
     check('「関連に追加」で詳細へ移らない', page.url() === url0, page.url());
     check('追加APIが1回呼ばれる', calls.addRelation === 1, `calls=${calls.addRelation}`);
     check('関連に入り、サムネも出る', after.rel.includes(43) && after.relImg, JSON.stringify(after));
+    const relCols = await page.evaluate(() =>
+      getComputedStyle(document.querySelector('#relationList > .rel-grid')).gridTemplateColumns.split(' ').length);
+    check('関連カードも1列', relCols === 1, `cols=${relCols}`);
     check('候補から消える', !after.sug.includes(43) && after.sug.length === 3, JSON.stringify(after.sug));
 
     /* × で外す */
@@ -155,6 +158,14 @@ async function openDetail(browser, viewport) {
     if (process.env.SHOT) await page.locator('#relationList').screenshot({ path: path.join(SHOTS, 'sug-pc-after.png') });
     check('PCでJSエラーなし', errors.length === 0, errors.join(' | '));
     await ctx.close();
+
+    /* ── 右カラムが細いPC（1280px）でも「関連に追加」が切れない ── */
+    const n = await openDetail(browser, { width: 1280, height: 900 });
+    const ni = await n.page.evaluate(() => [...document.querySelectorAll('.rel-suggest-add')]
+      .filter(b => b.scrollWidth > b.clientWidth + 1).length);
+    check('幅1280pxでも「関連に追加」の文字が切れない', ni === 0, `切れた数=${ni}`);
+    if (process.env.SHOT) await n.page.locator('#relationList').screenshot({ path: path.join(SHOTS, 'sug-1280.png') });
+    await n.ctx.close();
 
     /* ── スマホ ── */
     const m = await openDetail(browser, { width: 390, height: 844 });

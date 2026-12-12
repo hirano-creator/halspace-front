@@ -497,6 +497,8 @@
     .rel-suggest-add:disabled { opacity: .6; cursor: default; }
     .rel-suggest-ignore { flex: 0 0 34px; border: 1px solid var(--border); background: var(--white); color: var(--muted); }
     .rel-suggest-ignore:hover { border-color: var(--red); color: var(--red); }
+    /* 「関連」タブ（関連カードと候補）は1列。右カラムが細い画面でも「関連に追加」が切れない。類似タブは2列のまま */
+    #relationList .rel-grid { grid-template-columns: minmax(0, 1fr); }
 
 
     /* 関連ファイル追加モーダル */
