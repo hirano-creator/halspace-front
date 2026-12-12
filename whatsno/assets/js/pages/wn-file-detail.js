@@ -2768,6 +2768,15 @@ function fdRelCardHtml(f, { thumbId, tag = 'a', overlay = '', meta = '', foot = 
 
 const FD_REL_DONE_BTN = '<span class="rel-btn done" title="関連済み"><i class="fa-solid fa-check"></i></span>';
 
+/* 類似として出た理由（API の match: 'name' = 品番・部品名が一致 / 'look' = 図面の見た目が近い） */
+function fdSimilarReason(f) {
+  const m = Array.isArray(f.match) ? f.match : [];
+  if (m.includes('name') && m.includes('look')) return '名前・見た目が近い';
+  if (m.includes('name')) return '名前が近い';
+  if (m.includes('look')) return '見た目が近い';
+  return '';
+}
+
 /* ────────────────────────────────
    類似ファイル
    ──────────────────────────────── */
@@ -2790,7 +2799,7 @@ async function loadSimilarFiles() {
     overlay: `<span class="rel-pct">類似 ${Math.round(f.similarity * 100)}%</span>` + (linked.has(f.id)
       ? FD_REL_DONE_BTN
       : `<button type="button" class="rel-btn" data-id="${f.id}" title="関連に追加" aria-label="関連に追加"><i class="fa-solid fa-link"></i></button>`),
-    meta: wnFormatSize(f.file_size),
+    meta: fdSimilarReason(f) || wnFormatSize(f.file_size),
   })).join('')}</div>`;
   files.forEach(f => loadOneRelationThumb(f, `sim-thumb-${f.id}`).catch(() => {}));
 

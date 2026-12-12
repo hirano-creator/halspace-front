@@ -52,9 +52,9 @@ const row = (id, name, mime, extra = {}) => ({
   created_at: '2026-11-02T00:00:00Z', updated_at: '2026-11-02T00:00:00Z', ...extra,
 });
 const SIMILAR = [
-  row(21, '06-0254見積依頼図面_天井枠.png', 'image/png', { similarity: 0.83 }),
-  row(22, '見積依頼図面_MIM020-0002他_250611.pdf', 'application/pdf', { similarity: 0.83 }),
-  row(23, '2161236-020BE_容器受金具_現物.jpg', 'image/jpeg', { similarity: 0.80 }),
+  row(21, '06-0254見積依頼図面_天井枠.png', 'image/png', { similarity: 0.83, match: ['name'] }),
+  row(22, '見積依頼図面_MIM020-0002他_250611.pdf', 'application/pdf', { similarity: 0.83, match: ['name', 'look'] }),
+  row(23, '2161236-020BE_容器受金具_現物.jpg', 'image/jpeg', { similarity: 0.80, match: ['look'] }),
   row(24, '06-0195見積依頼_数量表.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', { similarity: 0.78 }),
 ];
 const SEARCH = [
@@ -158,6 +158,8 @@ const thumbState = (page, sel) => page.$$eval(sel, els => els.map(el => ({
     check('類似度がサムネ左上に出る', pcts.join(',') === '類似 83%,類似 83%,類似 80%,類似 78%', pcts.join(','));
     const exts = await page.$$eval('#similarList .rel-ext', els => els.map(e => e.textContent.trim()));
     check('種類ラベル(PNG/PDF/JPG/XLSX)が出る', exts.join(',') === 'PNG,PDF,JPG,XLSX', exts.join(','));
+    const metas = await page.$$eval('#similarList .rel-meta', els => els.map(e => e.textContent.trim()));
+    check('似ている理由が出る（理由が無い古い応答はサイズ）', metas[0] === '名前が近い' && metas[1] === '名前・見た目が近い' && metas[2] === '見た目が近い' && /MB|KB/.test(metas[3]), metas.join(' / '));
 
     const st = await thumbState(page, '#similarList .rel-thumb');
     const by = Object.fromEntries(st.map(s => [s.id, s]));
