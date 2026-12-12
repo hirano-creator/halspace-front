@@ -2745,12 +2745,13 @@ async function renderVersions() {
    「関連」「類似」タブと「関連ファイルを追加」の検索結果で共通に使う。
    サムネは thumbId の枠へ loadOneRelationThumb が後から差し込む。
    ──────────────────────────────── */
-function fdRelCardHtml(f, { thumbId, tag = 'a', overlay = '', meta = '' }) {
+function fdRelCardHtml(f, { thumbId, tag = 'a', overlay = '', meta = '', foot = '', cls = '' }) {
   const ext = (f.file_name || '').split('.').pop();
   const extLabel = ext && ext !== f.file_name && ext.length <= 5 ? ext.toUpperCase() : '';
+  const cardCls = cls ? `rel-card ${cls}` : 'rel-card';
   const open = tag === 'a'
-    ? `<a class="rel-card" href="file-detail.html?id=${encodeURIComponent(f.id)}" data-id="${f.id}">`
-    : `<div class="rel-card" role="button" tabindex="0" data-id="${f.id}">`;
+    ? `<a class="${cardCls}" href="file-detail.html?id=${encodeURIComponent(f.id)}" data-id="${f.id}">`
+    : `<div class="${cardCls}" role="button" tabindex="0" data-id="${f.id}">`;
   return `${open}
       <div class="rel-thumb" id="${thumbId}">
         <i class="${wnFileIconClass(f.mime_type)}"></i>
@@ -2761,6 +2762,7 @@ function fdRelCardHtml(f, { thumbId, tag = 'a', overlay = '', meta = '' }) {
         <div class="rel-name" title="${h(f.file_name)}">${h(f.file_name)}</div>
         ${meta ? `<div class="rel-meta">${meta}</div>` : ''}
       </div>
+      ${foot}
     </${tag}>`;
 }
 
@@ -4478,38 +4480,37 @@ function renderRelationSuggestions() {
 
   if (!suggestionsCache.length) return;
 
+  /* 候補（A案）: 関連・類似と同じ2列カード。点線の枠と理由の札で「まだ関連ではない」ことを示す */
+  const SUGGEST_REASON = { name: '名前が近い', content: '中身の文字が一致' };
   const section = document.createElement('div');
   section.className = 'relation-suggest-section';
   section.innerHTML = `
     <div class="relation-suggest-label">
-      <i class="fa-solid fa-magnifying-glass" style="color:var(--muted);"></i> 候補
+      <i class="fa-solid fa-magnifying-glass"></i> 候補
+      <span class="relation-suggest-count">${suggestionsCache.length}件</span>
     </div>
-    ${suggestionsCache.map(s => `
-      <div class="relation-suggest-item" data-id="${s.id}">
-        <div class="relation-item-icon" style="width:28px;height:28px;font-size:12px;">
-          <i class="${wnFileIconClass(s.mime_type)}"></i>
-        </div>
-        <div class="relation-suggest-body">
-          <div class="relation-suggest-name" title="${h(s.file_name)}">${h(s.file_name)}</div>
-          <div class="relation-suggest-meta">${s.updated_at || s.created_at ? wnFormatDate(s.updated_at || s.created_at) : ''}</div>
-        </div>
-        <div class="relation-suggest-actions">
-          <button class="btn btn-accent btn-sm suggest-add-btn" data-id="${s.id}" style="font-size:11px;padding:4px 8px;">
-            <i class="fa-solid fa-plus"></i>
-          </button>
-          <button class="btn btn-ghost btn-sm suggest-ignore-btn" data-id="${s.id}" style="font-size:11px;padding:4px 6px;">
-            <i class="fa-solid fa-xmark"></i>
-          </button>
-        </div>
-      </div>
-    `).join('')}
+    <div class="rel-grid">${suggestionsCache.map(s => fdRelCardHtml(s, {
+      thumbId: `sug-thumb-${s.id}`,
+      cls: 'rel-card-suggest',
+      overlay: SUGGEST_REASON[s.reason] ? `<span class="rel-reason">${SUGGEST_REASON[s.reason]}</span>` : '',
+      meta: s.updated_at || s.created_at ? wnFormatDate(s.updated_at || s.created_at) : '',
+      foot: `<div class="rel-suggest-acts">
+          <button type="button" class="rel-suggest-add suggest-add-btn" data-id="${s.id}"><i class="fa-solid fa-plus"></i> 関連に追加</button>
+          <button type="button" class="rel-suggest-ignore suggest-ignore-btn" data-id="${s.id}" title="候補から外す" aria-label="候補から外す"><i class="fa-solid fa-xmark"></i></button>
+        </div>`,
+    })).join('')}</div>
   `;
 
   list.appendChild(section);
+  suggestionsCache.forEach(s => loadOneRelationThumb(s, `sug-thumb-${s.id}`).catch(() => {}));
 
-  /* 追加ボタン */
+  /* 追加ボタン（カードはリンクなので、押しても詳細へ移らないようにする） */
   section.querySelectorAll('.suggest-add-btn').forEach(btn => {
-    btn.addEventListener('click', async () => {
+    btn.addEventListener('click', async e => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (btn.disabled) return;
+      btn.disabled = true;
       const relatedId = parseInt(btn.dataset.id);
       const result = await wnAddRelation(fileId, relatedId);
       if (result) {
@@ -4517,6 +4518,7 @@ function renderRelationSuggestions() {
         await loadRelations();
         wnShowToast('関連ファイルを追加しました', 'success');
       } else {
+        btn.disabled = false;
         wnShowToast('追加に失敗しました', 'danger');
       }
     });
@@ -4524,7 +4526,9 @@ function renderRelationSuggestions() {
 
   /* 無視ボタン */
   section.querySelectorAll('.suggest-ignore-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', e => {
+      e.preventDefault();
+      e.stopPropagation();
       const id = parseInt(btn.dataset.id);
       suggestionsCache = suggestionsCache.filter(s => s.id !== id);
       renderRelationSuggestions();
