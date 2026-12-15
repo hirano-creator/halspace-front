@@ -80,9 +80,9 @@ export function toJst(d: Date = new Date()): Date {
   return new Date(d.getTime() + JST_OFFSET_MS);
 }
 
-/** 今日の日付を "YYYY-MM-DD"（JST）で返す */
-export function todayString(): string {
-  const now = toJst();
+/** 今日の日付を "YYYY-MM-DD"（JST）で返す。at を渡すとその瞬間の日付 */
+export function todayString(at?: Date): string {
+  const now = toJst(at);
   return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-${String(now.getUTCDate()).padStart(2, "0")}`;
 }
 
@@ -91,9 +91,9 @@ export function currentYearMonth(): string {
   return todayString().slice(0, 7);
 }
 
-/** 現在時刻を "HH:mm"（JST）で返す */
-export function nowTimeString(): string {
-  const now = toJst();
+/** 現在時刻を "HH:mm"（JST）で返す。at を渡すとその瞬間の時刻 */
+export function nowTimeString(at?: Date): string {
+  const now = toJst(at);
   return `${String(now.getUTCHours()).padStart(2, "0")}:${String(now.getUTCMinutes()).padStart(2, "0")}`;
 }
 

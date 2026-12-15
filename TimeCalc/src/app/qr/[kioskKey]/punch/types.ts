@@ -34,3 +34,9 @@ export interface KioskPunchResponse {
   /** 写真の保存に失敗した（打刻自体は成立している） */
   photoFailed: boolean;
 }
+
+/** POST /api/kiosk/[kioskKey]/card の応答（カードの持ち主） */
+export interface KioskCardResponse {
+  staff: KioskStaff | null;
+  error: string | null;
+}

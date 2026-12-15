@@ -1,6 +1,7 @@
 // マイページの初期データ取得API（GET）
 // 旧 my/page.tsx（Server Component）が行っていたデータ取得・集計をそのまま移植
 
+import { toPunchBadgeInfo } from "@/lib/attendance/punch-badges";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { NO_QR_PENDING } from "@/lib/attendance/clock-service";
@@ -88,16 +89,10 @@ export async function GET(request: Request) {
     const list = eventsByDate.get(e.date) ?? [];
     list.push({ type: e.type as ClockEventType, time: e.time });
     eventsByDate.set(e.date, list);
-    if (e.via === "KIOSK" || e.via === "SELFIE") {
+    const badge = toPunchBadgeInfo(e);
+    if (badge) {
       const kiosk = kioskByDate.get(e.date) ?? [];
-      kiosk.push({
-        eventId: e.id,
-        type: e.type as ClockEventType,
-        time: e.time,
-        hasPhoto: e.photoKey !== null,
-        via: e.via,
-        distanceMeters: e.via === "SELFIE" ? e.distanceMeters : null,
-      });
+      kiosk.push(badge);
       kioskByDate.set(e.date, kiosk);
     }
   }

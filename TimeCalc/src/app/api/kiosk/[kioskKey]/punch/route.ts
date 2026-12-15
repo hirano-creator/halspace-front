@@ -1,4 +1,5 @@
-// スマホ忘れ打刻：店舗タブレットからの顔写真つき打刻（POST multipart: userId, type, photo）
+// スマホ忘れ打刻：店舗タブレットからの顔写真つき打刻（POST multipart: userId, type, photo, cardCode?）
+// cardCode つき = 打刻カードをかざして本人を選んだ（カードの持ち主と userId が一致すること。via="CARD"）
 //
 // 本人の端末ではないので、代わりの打刻の抑止として撮影写真を必須にする（顔の照合はしない）。
 // 打刻そのものは /api/clock/punch と同じく、ユーザー単位の advisory lock を取った1つの
@@ -11,6 +12,8 @@ import { todayString, nowTimeString } from "@/lib/utils/time";
 import { toClockEventType, CLOCK_EVENT_LABELS } from "@/lib/attendance/clock";
 import { attachPunchPhoto, readPunchPhoto, registerPunch } from "@/lib/attendance/punch-service";
 import { calcLateMinutes } from "../../../clock/_shared";
+import { prisma } from "@/lib/db";
+import { findActiveCard, normalizeCardCode } from "@/lib/attendance/punch-card";
 import { findKioskStaff, kioskPunchThrottle, resolveKioskDepartment } from "../../_shared";
 import type { KioskPunchResponse } from "@/app/qr/[kioskKey]/punch/types";
 
@@ -44,6 +47,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ kio
   const user = await findKioskStaff(department, String(formData.get("userId") ?? "").trim());
   if (!user) return fail("このスタッフはこの店舗では打刻できません", 403);
 
+  const cardRaw = String(formData.get("cardCode") ?? "");
+  let cardId: string | null = null;
+  if (cardRaw) {
+    const code = normalizeCardCode(cardRaw);
+    const card = code ? await findActiveCard(code) : null;
+    if (!card || card.userId !== user.id) return fail("カードを確かめられませんでした。もう一度かざしてください", 403);
+    cardId = card.id;
+  }
+
   const time = nowTimeString();
   const date = todayString();
 
@@ -55,7 +67,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ kio
       time,
       departmentId: department.id,
       choice: { kind: "fixed", type },
-      via: "KIOSK",
+      via: cardId ? "CARD" : "KIOSK",
     });
     if (!outcome.ok) return fail(outcome.reason === "invalid" ? outcome.error : "打刻できませんでした");
     eventId = outcome.eventId;
@@ -64,6 +76,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ kio
     return fail("打刻に失敗しました", 500);
   }
 
+  if (cardId) await prisma.punchCard.update({ where: { id: cardId }, data: { lastUsedAt: new Date() } });
   const photoFailed = !(await attachPunchPhoto(eventId, date, photo.bytes));
 
   const lateMinutes = type === "IN" ? await calcLateMinutes(user.id, date, time, department) : 0;

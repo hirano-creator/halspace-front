@@ -1,6 +1,7 @@
 // 社員詳細画面のデータ取得API（GET、締め期間の日別勤務・残業・金額の一覧と月度合計）
 // 旧 employees/[id]/page.tsx（Server Component）をそのまま移植
 
+import { toPunchBadgeInfo } from "@/lib/attendance/punch-badges";
 import { formatDateTime } from "../../../corrections/_shared";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
@@ -114,16 +115,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const list = eventsByDate.get(e.date) ?? [];
     list.push({ type: e.type as ClockEventType, time: e.time });
     eventsByDate.set(e.date, list);
-    if (e.via === "KIOSK" || e.via === "SELFIE") {
+    const badge = toPunchBadgeInfo(e);
+    if (badge) {
       const kiosk = kioskByDate.get(e.date) ?? [];
-      kiosk.push({
-        eventId: e.id,
-        type: e.type as ClockEventType,
-        time: e.time,
-        hasPhoto: e.photoKey !== null,
-        via: e.via,
-        distanceMeters: e.via === "SELFIE" ? e.distanceMeters : null,
-      });
+      kiosk.push(badge);
       kioskByDate.set(e.date, kiosk);
     }
   }
@@ -308,6 +303,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         orderBy: { createdAt: "desc" },
       })
     : null;
+  const card = editable
+    ? await prisma.punchCard.findFirst({ where: { userId: id, revokedAt: null }, orderBy: { createdAt: "desc" } })
+    : null;
 
   const body: EmployeeDetailResponse = {
     employee: {
@@ -349,6 +347,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
           label: device.label,
           createdAtLabel: formatDateTime(device.createdAt),
           lastUsedAtLabel: device.lastUsedAt ? formatDateTime(device.lastUsedAt) : null,
+        }
+      : null,
+    punchCard: card
+      ? {
+          codeTail: card.code.slice(-4),
+          createdAtLabel: formatDateTime(card.createdAt),
+          lastUsedAtLabel: card.lastUsedAt ? formatDateTime(card.lastUsedAt) : null,
         }
       : null,
   };

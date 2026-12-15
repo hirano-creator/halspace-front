@@ -15,6 +15,7 @@ import { AutoPunch } from "./auto-punch";
 import { RealtimeClock } from "@/components/realtime-clock";
 import { Timeline } from "./timeline";
 import { SelfiePunch } from "./selfie-punch";
+import { NfcQueueNotice } from "./nfc-queue-notice";
 import type { ClockStatusResponse } from "./types";
 
 /** フェーズごとの状態表示（ラベルと色） */
@@ -145,6 +146,7 @@ export default function ClockPage() {
 
   return (
     <div className="mx-auto max-w-md">
+      <NfcQueueNotice onSent={refetch} />
       <Card className="space-y-6">
         <RealtimeClock />
 

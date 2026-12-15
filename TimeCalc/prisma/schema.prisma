@@ -110,6 +110,7 @@ model User {
   attendanceLogs      AttendanceLog[]     @relation("attendanceLogs")
   actedLogs           AttendanceLog[]     @relation("actedLogs")
   punchDevices        PunchDevice[]
+  punchCards          PunchCard[]
 
   @@index([departmentId])
 }
@@ -153,12 +154,14 @@ model ClockEvent {
   distanceMeters Float? // 判定対象店舗との距離（参考値として保存）
   departmentId   String? // 判定に使った部署（QR経由なら店舗、それ以外は本人の所属部署）
   department     Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  via            String      @default("SELF") // "SELF"(本人の端末) | "KIOSK"(店舗タブレットでのスマホ忘れ打刻)
+  via            String      @default("SELF") // "SELF"(本人の端末) | "KIOSK"(スマホ忘れ打刻) | "SELFIE" | "NFC" | "CARD"(キオスクでカード)
   photoKey       String? // KIOSK打刻時の撮影写真の保存キー（写真の保存に失敗した場合はnull）
   // QRが読めないとき（停電・店舗PCの停止など）の打刻の承認状態。
   // null=通常の打刻 / "PENDING"=QRなし打刻で承認待ち（勤怠の計算に入れない）/ "APPROVED"=承認済みのQRなし打刻
   // 却下された打刻は削除し、AttendanceLog に記録する
   approval       String?
+  // 通信できずにスマホに控え、後から送られた打刻（NFC）の受付日時。timestamp/date/time はかざした時刻（スマホの時計）
+  delayedSentAt  DateTime?
   createdAt      DateTime    @default(now())
 
   @@index([userId, date])
@@ -261,6 +264,36 @@ model NfcTag {
   lastDeviceId String? // 最後に読み取った端末（外出中の退勤確認など、同じ読み取りでの続きの操作に使う）
   lastUsedAt   DateTime?
   createdAt    DateTime   @default(now())
+  reads        NfcTagRead[]
 
   @@index([departmentId])
+}
+
+// 受け付けたタグの読み取り（カウンターごとに1回だけ使える）。
+// 通信できずに後から送られた読み取りは、前後のカウンターの受付時刻と矛盾しないかをここで確かめる
+model NfcTagRead {
+  id        String   @id @default(cuid())
+  tagId     String
+  tag       NfcTag   @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  counter   Int
+  readAt    DateTime // かざした時刻（その場で届いたものはサーバー時刻、後から届いたものはスマホの時刻）
+  delayed   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@unique([tagId, counter])
+}
+
+// 打刻カード（スマホのない人がキオスクでかざす。キーボード入力型の USB リーダーが打つ番号で見分ける）
+// 有効なカードは1人1枚。登録し直すと古いカードは revokedAt を入れて無効にする
+model PunchCard {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  code       String // リーダーが打つ番号（英数字・大文字に正規化）
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  @@index([userId])
+  @@index([code])
 }

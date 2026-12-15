@@ -9,6 +9,8 @@ export type NfcPunchResponse =
       punchedLabel: string;
       punchedTime: string;
       lateMinutes: number;
+      /** 通信できずに控えた打刻を、後から送って登録した */
+      delayed?: boolean;
     }
   /** 直近2分以内に打刻済みなので打たなかった（もう一度打つなら force） */
   | { status: "recent"; userName: string; punchedLabel: string; punchedTime: string }

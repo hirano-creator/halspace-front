@@ -3,6 +3,8 @@
 // 写真つき打刻のバッジ。押すと、その日の打刻と撮影写真をモーダルで表示する。
 // - 「📷 店舗端末」: スマホを忘れたスタッフが店舗タブレット（キオスク）で打刻した日
 // - 「🤳 自撮り」: QRを使えないときに、自分のスマホでGPS＋自撮り打刻した日
+// - 「🪪 カード」: スマホのないスタッフが、店舗の端末に打刻カードをかざして打刻した日
+// - 「📶 後から送信」: タグにかざしたが通信できず、スマホに控えて後から送った打刻のある日（写真なし）
 // 写真APIは Bearer 認証なので <img src> に直接URLは渡せず、apiFetch で取得して blob URL で表示する。
 
 import { useEffect, useState } from "react";
@@ -14,8 +16,10 @@ export interface KioskPunchInfo {
   type: ClockEventType;
   time: string;
   hasPhoto: boolean;
-  /** KIOSK=店舗端末 / SELFIE=自撮り打刻（省略時は店舗端末） */
-  via?: "KIOSK" | "SELFIE";
+  /** KIOSK=店舗端末 / SELFIE=自撮り打刻 / CARD=カード打刻 / NFC_DELAYED=後から送信（省略時は店舗端末） */
+  via?: "KIOSK" | "SELFIE" | "CARD" | "NFC_DELAYED";
+  /** 後から送信の打刻が届いた日時（ISO） */
+  delayedSentAt?: string;
   /** 自撮り打刻の店舗からの距離（m） */
   distanceMeters?: number | null;
 }
@@ -33,7 +37,25 @@ const BADGE_KINDS = {
     tooltip: "QRを使えないときに、自分のスマホで位置情報と顔写真をつけて打刻した日です。押すと写真を確認できます",
     className: "bg-teal-100 text-teal-700 hover:bg-teal-200",
   },
+  CARD: {
+    label: "🪪 カード",
+    title: "カード打刻",
+    tooltip: "店舗の端末に打刻カードをかざして打刻した日です。押すと写真を確認できます",
+    className: "bg-indigo-100 text-indigo-700 hover:bg-indigo-200",
+  },
+  NFC_DELAYED: {
+    label: "📶 後から送信",
+    title: "後から送信した打刻",
+    tooltip:
+      "タグにかざしたときに通信できず、スマホに控えて後から送った打刻のある日です。時刻はスマホの時計によるものです",
+    className: "bg-amber-100 text-amber-800 hover:bg-amber-200",
+  },
 } as const;
+
+function formatSentAt(iso: string) {
+  const d = new Date(iso);
+  return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
 
 function KioskPhoto({ eventId }: { eventId: string }) {
   const [src, setSrc] = useState<string | null>(null);
@@ -71,11 +93,12 @@ function KioskPhoto({ eventId }: { eventId: string }) {
 
 export function KioskPhotoBadge({ punches, dateLabel }: { punches: KioskPunchInfo[]; dateLabel: string }) {
   const kiosk = punches.filter((p) => (p.via ?? "KIOSK") === "KIOSK");
-  const selfie = punches.filter((p) => p.via === "SELFIE");
   return (
     <>
       <PhotoBadge kind="KIOSK" punches={kiosk} dateLabel={dateLabel} />
-      <PhotoBadge kind="SELFIE" punches={selfie} dateLabel={dateLabel} />
+      {(["SELFIE", "CARD", "NFC_DELAYED"] as const).map((kind) => (
+        <PhotoBadge key={kind} kind={kind} punches={punches.filter((p) => p.via === kind)} dateLabel={dateLabel} />
+      ))}
     </>
   );
 }
@@ -133,7 +156,12 @@ function PhotoBadge({
                       </span>
                     )}
                   </p>
-                  {p.hasPhoto ? (
+                  {p.via === "NFC_DELAYED" ? (
+                    <p className="text-sm text-muted">
+                      タグにかざした時刻（スマホの時計）です。通信できなかったため
+                      {p.delayedSentAt ? ` ${formatSentAt(p.delayedSentAt)} に` : "後から"}送信されました。
+                    </p>
+                  ) : p.hasPhoto ? (
                     <KioskPhoto eventId={p.eventId} />
                   ) : (
                     <p className="text-sm text-muted">写真なし（保存に失敗しました）</p>
@@ -141,7 +169,7 @@ function PhotoBadge({
                 </li>
               ))}
             </ul>
-            <p className="mt-4 text-xs text-muted">写真は撮影から90日で自動削除されます。</p>
+            {kind !== "NFC_DELAYED" && <p className="mt-4 text-xs text-muted">写真は撮影から90日で自動削除されます。</p>}
           </div>
         </div>
       )}

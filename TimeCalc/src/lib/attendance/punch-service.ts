@@ -19,7 +19,7 @@ import { MAX_PHOTO_BYTES, isJpeg, photoKeyFor, putPhoto } from "@/lib/storage/ph
 export const AUTO_PUNCH_GUARD_MS = 2 * 60 * 1000;
 
 /** 打刻の経路（ClockEvent.via） */
-export type PunchVia = "SELF" | "KIOSK" | "SELFIE" | "NFC";
+export type PunchVia = "SELF" | "KIOSK" | "SELFIE" | "NFC" | "CARD";
 
 /** どの種別を打つか: 指定（ボタン） / 自動判定（スキャン即打刻・NFC） */
 export type PunchChoice =
@@ -45,6 +45,12 @@ export interface PunchInput {
   distanceMeters?: number | null;
   /** QRなし打刻の承認状態（null=通常の打刻） */
   approval?: string | null;
+  /**
+   * 通信できずにスマホに控え、後から送られた打刻（NFC）のとき: かざした瞬間。
+   * 打刻の timestamp をこの時刻にし、delayedSentAt に受付日時を残す。
+   * この時刻以降にすでに別の打刻があるときは、順番が崩れるので登録しない。
+   */
+  tappedAt?: Date | null;
 }
 
 export type PunchOutcome =
@@ -54,7 +60,9 @@ export type PunchOutcome =
   /** 自動判定: 直近に打刻したばかりなので打たなかった */
   | { ok: false; reason: "recent"; last: NonNullable<ClockStatus["lastEvent"]> }
   /** 自動判定: 外出中なので、退勤してよいか本人の確認が要る */
-  | { ok: false; reason: "confirmOut" };
+  | { ok: false; reason: "confirmOut" }
+  /** 後から送られた打刻: その時刻より後にすでに別の打刻がある */
+  | { ok: false; reason: "laterExists" };
 
 /**
  * 自動判定（スキャン即打刻・NFC）で打つ種別を決める。
@@ -91,6 +99,10 @@ export async function registerPunch(input: PunchInput): Promise<PunchOutcome> {
     async (tx) => {
       await lockUserForPunch(tx, input.userId);
       const status = await getClockStatus(input.userId, input.date, tx);
+      const tappedAt = input.tappedAt ?? null;
+      if (tappedAt && status.lastEvent && status.lastEvent.timestamp.getTime() >= tappedAt.getTime()) {
+        return { ok: false, reason: "laterExists" };
+      }
 
       let type: ClockEventType;
       if (input.choice.kind === "fixed") {
@@ -98,7 +110,7 @@ export async function registerPunch(input: PunchInput): Promise<PunchOutcome> {
         if (error) return { ok: false, reason: "invalid", error };
         type = input.choice.type;
       } else {
-        const decided = decideAutoPunch(status, input.choice);
+        const decided = decideAutoPunch(status, input.choice, tappedAt?.getTime());
         if ("recent" in decided) return { ok: false, reason: "recent", last: decided.recent };
         if ("confirmOut" in decided) return { ok: false, reason: "confirmOut" };
         type = decided.type;
@@ -117,6 +129,7 @@ export async function registerPunch(input: PunchInput): Promise<PunchOutcome> {
           departmentId: input.departmentId,
           via: input.via ?? "SELF",
           approval: input.approval ?? null,
+          ...(tappedAt ? { timestamp: tappedAt, delayedSentAt: new Date() } : {}),
         },
       });
       await deriveAndSaveAttendance(input.userId, input.date, tx);

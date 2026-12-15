@@ -17,6 +17,7 @@ import {
 } from "@/components/attendance-sheet-header";
 import { AttendanceEditor } from "./attendance-editor";
 import { PrintButton } from "./print-button";
+import { PunchCardCard } from "./punch-card-card";
 import type { EmployeeDetailResponse } from "./types";
 
 /** 修正履歴の変更内容を「前 → 後」で表示する */
@@ -45,6 +46,8 @@ const LOG_ACTIONS: Record<string, { label: string; tone: "gray" | "green" | "red
   PUNCH_REJECT: { label: "QRなし打刻却下", tone: "red" },
   DEVICE_REGISTER: { label: "打刻用端末の登録", tone: "gray" },
   DEVICE_REVOKE: { label: "打刻用端末の解除", tone: "red" },
+  CARD_REGISTER: { label: "打刻カードの登録", tone: "gray" },
+  CARD_REVOKE: { label: "打刻カードの解除", tone: "red" },
 };
 
 /** NFCタグ打刻用に登録された端末。紛失・機種変更のときに管理者が解除できる */
@@ -269,6 +272,9 @@ export default function EmployeeDetailPage() {
 
       {data.punchDevice && (
         <PunchDeviceCard device={data.punchDevice} name={data.employee.name} onChanged={refetch} />
+      )}
+      {data.editable && (
+        <PunchCardCard userId={data.employee.id} name={data.employee.name} card={data.punchCard} onChanged={refetch} />
       )}
 
       {/* 修正履歴は監査用の補足情報のため、印刷（月次勤怠表）には含めない */}

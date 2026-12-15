@@ -100,7 +100,8 @@ export async function POST(request: Request) {
       if (outcome.reason === "confirmOut") {
         return NextResponse.json<AutoPunchState>({ error: null, success: false, ...emptyAutoState, confirmOut: true });
       }
-      return NextResponse.json<AutoPunchState>({ error: outcome.error, success: false, ...emptyAutoState });
+      const error = outcome.reason === "invalid" ? outcome.error : "打刻できませんでした";
+      return NextResponse.json<AutoPunchState>({ error, success: false, ...emptyAutoState });
     }
     eventId = outcome.eventId;
     type = outcome.type;

@@ -3,32 +3,37 @@
 // NFCタグ打刻の画面
 // 端末キーがあれば、開いた瞬間に打刻して結果を大きく出す。なければ初回だけログインして端末を登録し、
 // 同じ読み取り（e, c）でそのまま打刻する。タグの読み取りは1回しか使えないので、終わったらURLから外す。
+// 通信できなかったときは読み取りをスマホに控え（lib/nfc/offline-queue.ts）、次にかざしたときに先に送る。
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inputClass, labelClass } from "@/components/ui";
+import {
+  DEVICE_KEY_STORAGE,
+  enqueueTap,
+  flushNfcQueue,
+  readDeviceKey,
+  readQueue,
+  sendTap,
+  tapTimeLabel,
+  type FlushedTap,
+} from "@/lib/nfc/offline-queue";
 import type { NfcDeviceResponse, NfcPunchResponse, NfcTagRegisterResponse } from "./types";
-
-/** 端末キーの保存先（この端末のこのブラウザだけ。sessionStorage のログインとは別） */
-const DEVICE_KEY_STORAGE = "timecalc_punch_device";
 
 type View =
   | { kind: "noTag" }
   | { kind: "sending" }
   | { kind: "login"; notice: string | null }
   | { kind: "result"; result: NfcPunchResponse }
-  | { kind: "registered"; label: string; departmentName: string };
-
-function readDeviceKey(): string | null {
-  try {
-    return localStorage.getItem(DEVICE_KEY_STORAGE);
-  } catch {
-    return null;
-  }
-}
+  | { kind: "registered"; label: string; departmentName: string }
+  /** 通信できなかったので控えた */
+  | { kind: "queued"; time: string; saved: boolean };
 
 export function NfcPunch({ e, c }: { e: string; c: string }) {
   const [view, setView] = useState<View>(() => (e && c ? { kind: "sending" } : { kind: "noTag" }));
   const started = useRef(false);
+  /** かざした時刻（この画面が開いた時刻）。控えるときに使う */
+  const tappedAt = useRef(new Date().toISOString());
+  const [flushed, setFlushed] = useState<FlushedTap[]>([]);
 
   const punch = useCallback(
     async (extra: { force?: boolean; confirm?: boolean } = {}) => {
@@ -38,19 +43,34 @@ export function NfcPunch({ e, c }: { e: string; c: string }) {
         return;
       }
       setView({ kind: "sending" });
-      const form = new FormData();
-      form.set("e", e);
-      form.set("c", c);
-      form.set("deviceKey", deviceKey);
-      if (extra.force) form.set("force", "on");
-      if (extra.confirm) form.set("confirm", "on");
-      let result: NfcPunchResponse;
-      try {
-        const res = await fetch("/api/nfc/punch", { method: "POST", body: form });
-        result = (await res.json()) as NfcPunchResponse;
-      } catch {
-        result = { status: "error", error: "通信に失敗しました。電波の良い場所で、もう一度タグにかざしてください" };
+
+      // 前に控えた読み取りがあれば、かざした順を守るために先に送る
+      if (readQueue().length > 0) {
+        const f = await flushNfcQueue(deviceKey);
+        if (f.sent.length > 0) setFlushed((prev) => [...prev, ...f.sent]);
+        if (f.deviceInvalid) {
+          localStorage.removeItem(DEVICE_KEY_STORAGE);
+          setView({ kind: "login", notice: "この端末の登録が解除されています。もう一度ログインしてください" });
+          return;
+        }
       }
+
+      const sent = await sendTap({ e, c, deviceKey, force: extra.force, confirm: extra.confirm });
+      if (!sent) {
+        if (extra.force || extra.confirm) {
+          setView({
+            kind: "result",
+            result: { status: "error", error: "通信に失敗しました。電波の良い場所で、もう一度タグにかざしてください" },
+          });
+          return;
+        }
+        const tap = { e, c, tappedAt: tappedAt.current };
+        const saved = enqueueTap(tap);
+        if (saved) window.history.replaceState(null, "", "/t");
+        setView({ kind: "queued", time: tapTimeLabel(tap), saved });
+        return;
+      }
+      const result = sent.body;
       if (result.status === "deviceInvalid") {
         localStorage.removeItem(DEVICE_KEY_STORAGE);
         setView({ kind: "login", notice: "この端末の登録が解除されています。もう一度ログインしてください" });
@@ -73,6 +93,26 @@ export function NfcPunch({ e, c }: { e: string; c: string }) {
     <main className="flex min-h-dvh flex-1 flex-col bg-gray-50">
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col px-5 py-8">
         <p className="mb-6 text-center text-sm font-semibold tracking-wider text-primary">TimeCalc タグで打刻</p>
+        {flushed.length > 0 && <FlushedList items={flushed} />}
+        {view.kind === "queued" && (
+          <Panel className={view.saved ? "border-2 border-amber-400" : ""}>
+            {view.saved ? (
+              <>
+                <p className="text-lg font-semibold text-amber-700">通信できないので控えました</p>
+                <p className="mt-3 font-mono text-3xl font-semibold tabular-nums">{view.time.split(" ")[1]}</p>
+                <p className="mt-3 text-sm">
+                  かざした時刻をこのスマホに控えました。次にタグにかざしたときや、TimeCalc の打刻画面を開いたときに、自動で送ります。
+                </p>
+                <p className="mt-3 text-xs text-muted">この画面は閉じてかまいません。24時間以内に送れなかったときは、「QRコードが読めないとき」から申請してください。</p>
+              </>
+            ) : (
+              <>
+                <p className="text-lg font-semibold text-red-600">打刻できませんでした</p>
+                <p className="mt-2 text-sm">通信できず、このスマホに控えることもできませんでした。電波の良い場所で、もう一度タグにかざしてください。</p>
+              </>
+            )}
+          </Panel>
+        )}
         {view.kind === "noTag" && (
           <Panel>
             <p className="text-lg font-semibold">タグにスマホをかざしてください</p>
@@ -113,6 +153,30 @@ export function NfcPunch({ e, c }: { e: string; c: string }) {
         )}
       </div>
     </main>
+  );
+}
+
+/** 控えていた打刻を送った結果 */
+function FlushedList({ items }: { items: FlushedTap[] }) {
+  return (
+    <section className="mb-4 rounded-2xl bg-white p-4 text-sm shadow-sm">
+      <p className="font-semibold">控えていた打刻を送りました</p>
+      <ul className="mt-2 space-y-1">
+        {items.map(({ tap, result }) => (
+          <li key={tap.e} className={result.status === "punched" || result.status === "recent" ? "" : "text-red-600"}>
+            <span className="font-mono tabular-nums">{tapTimeLabel(tap)}</span>
+            {"　"}
+            {result.status === "punched"
+              ? `${result.punchedLabel}を記録しました`
+              : result.status === "recent"
+                ? "打刻済みでした"
+                : result.status === "error" || result.status === "deviceInvalid"
+                  ? result.error
+                  : "送れませんでした。「QRコードが読めないとき」から申請してください"}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

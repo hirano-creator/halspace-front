@@ -67,4 +67,6 @@ export interface EmployeeDetailResponse {
   logs: AttendanceLogRow[];
   /** NFC打刻用に登録された端末（なければ null。勤怠を編集できる人にだけ返す） */
   punchDevice: { id: string; label: string; createdAtLabel: string; lastUsedAtLabel: string | null } | null;
+  /** 打刻カード（スマホのない人がキオスクでかざす）。編集できる人にだけ返す */
+  punchCard: { codeTail: string; createdAtLabel: string; lastUsedAtLabel: string | null } | null;
 }

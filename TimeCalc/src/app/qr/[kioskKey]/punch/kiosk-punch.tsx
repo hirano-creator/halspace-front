@@ -9,7 +9,14 @@ import { CLOCK_EVENT_LABELS, type ClockEventType } from "@/lib/attendance/clock"
 import { inputClass } from "@/components/ui";
 import { BigClock } from "@/components/qr/big-clock";
 import { captureJpeg } from "@/lib/photo/capture";
-import type { KioskPunchResponse, KioskStaff, KioskStaffResponse, KioskStatusResponse } from "./types";
+import { useCardReader } from "@/components/card-reader";
+import type {
+  KioskCardResponse,
+  KioskPunchResponse,
+  KioskStaff,
+  KioskStaffResponse,
+  KioskStatusResponse,
+} from "./types";
 
 type Step =
   | { kind: "select" }
@@ -85,6 +92,8 @@ export function KioskPunch({ kioskKey, departmentName }: { kioskKey: string; dep
   const streamRef = useRef<MediaStream | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  /** カードで本人を選んだときのカード番号（打刻のときに一緒に送る） */
+  const cardCodeRef = useRef<string | null>(null);
 
   const api = `/api/kiosk/${kioskKey}`;
 
@@ -109,6 +118,7 @@ export function KioskPunch({ kioskKey, departmentName }: { kioskKey: string; dep
 
   const reset = useCallback(() => {
     stopCamera();
+    cardCodeRef.current = null;
     setStep({ kind: "select" });
     setFilter("");
     setTab("home");
@@ -124,8 +134,9 @@ export function KioskPunch({ kioskKey, departmentName }: { kioskKey: string; dep
     return () => clearTimeout(timer);
   }, [step, reset]);
 
-  async function selectStaff(s: KioskStaff) {
+  async function selectStaff(s: KioskStaff, cardCode: string | null = null) {
     setMessage(null);
+    cardCodeRef.current = cardCode;
     try {
       const res = await fetch(`${api}/status?userId=${encodeURIComponent(s.id)}`, { cache: "no-store" });
       const body = await res.json();
@@ -145,6 +156,7 @@ export function KioskPunch({ kioskKey, departmentName }: { kioskKey: string; dep
     form.set("userId", s.id);
     form.set("type", type);
     form.set("photo", photo, "photo.jpg");
+    if (cardCodeRef.current) form.set("cardCode", cardCodeRef.current);
     let result: KioskPunchResponse;
     try {
       const res = await fetch(`${api}/punch`, { method: "POST", body: form });
@@ -208,6 +220,29 @@ export function KioskPunch({ kioskKey, departmentName }: { kioskKey: string; dep
       });
     }, 1000);
   }
+
+  // 名前を選ぶ画面でカードをかざしたら、その人を選んだのと同じ流れに進む
+  useCardReader(step.kind === "select", (code) => {
+    setFilter("");
+    setMessage(null);
+    void (async () => {
+      try {
+        const res = await fetch(`${api}/card`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ code }),
+        });
+        const body = (await res.json()) as KioskCardResponse & { error?: string };
+        if (!body.staff) {
+          setMessage(body.error ?? "カードを読み取れませんでした");
+          return;
+        }
+        await selectStaff(body.staff, code);
+      } catch {
+        setMessage("通信に失敗しました。もう一度かざしてください");
+      }
+    })();
+  });
 
   const attachVideo = useCallback((el: HTMLVideoElement | null) => {
     videoRef.current = el;
@@ -290,7 +325,9 @@ export function KioskPunch({ kioskKey, departmentName }: { kioskKey: string; dep
         {step.kind === "select" && (
           <div className="mt-1">
             <h2 className="text-[22px] font-bold">自分の名前を選んでください</h2>
-            <p className="mt-1 text-sm text-muted">打刻のときに前面カメラで顔写真を撮影します。</p>
+            <p className="mt-1 text-sm text-muted">
+              打刻カードをお持ちの方は、読み取り機にかざしてください。打刻のときに前面カメラで顔写真を撮影します。
+            </p>
             {hasOther && (
               <div className="mt-4 flex gap-1.5">
                 {(["home", "other"] as const).map((t) => (
