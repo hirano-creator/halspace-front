@@ -4,7 +4,7 @@
 import type { Department } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import type { ClockMode } from "@/lib/auth/features";
-import { distanceMeters } from "@/lib/geo";
+import { distanceMeters, usesLocation } from "@/lib/geo";
 import { todayString, timeToMinutes } from "@/lib/utils/time";
 import { dailyQrToken } from "@/lib/qr";
 import { getWorkRules } from "@/lib/settings";
@@ -76,7 +76,7 @@ export async function resolveClockDepartment(
 // ロックは打刻の登録処理（punch-service）と同じものを使う。既存の import 先を変えないための再エクスポート
 export { lockUserForPunch } from "@/lib/attendance/punch-service";
 
-/** GPS必須（スタッフのgpsCheckEnabled かつ 部署に座標設定あり）の場合に現在地を検証する */
+/** GPS必須（現在地を使う設定 かつ 部署に座標設定あり）の場合に現在地を検証する */
 export function checkGps(
   me: { gpsCheckEnabled: boolean },
   department: Department | null,
@@ -84,7 +84,7 @@ export function checkGps(
   lng: number | null,
 ): { ok: true; distance: number | null } | { ok: false; error: string } {
   if (
-    !me.gpsCheckEnabled ||
+    !usesLocation(me, department) ||
     department?.latitude == null ||
     department?.longitude == null ||
     department?.allowedRadiusMeters == null

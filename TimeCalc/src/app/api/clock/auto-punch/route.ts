@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiUser } from "@/lib/auth/api-guard";
 import { resolveFeatures } from "@/lib/auth/features";
+import { readPosition, usesLocation } from "@/lib/geo";
 import { todayString, nowTimeString } from "@/lib/utils/time";
 import { CLOCK_EVENT_LABELS, type ClockEventType } from "@/lib/attendance/clock";
 import { registerPunch } from "@/lib/attendance/punch-service";
@@ -58,10 +59,7 @@ export async function POST(request: Request) {
   }
   const { department } = ctx;
 
-  const latRaw = formData.get("lat");
-  const lngRaw = formData.get("lng");
-  const lat = latRaw !== null && latRaw !== "" ? Number(latRaw) : null;
-  const lng = lngRaw !== null && lngRaw !== "" ? Number(lngRaw) : null;
+  const { lat, lng } = readPosition(formData, usesLocation(me, department));
 
   const gps = checkGps(me, department, lat, lng);
   if (!gps.ok) {

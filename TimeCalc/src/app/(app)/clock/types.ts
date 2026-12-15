@@ -69,6 +69,10 @@ export interface ClockStatusResponse {
   qrTokenError: string | null;
   needsGuidance: boolean;
   clockMode: "free" | "qrTap" | "qrScan";
+  /** この画面の打刻で現在地を取得するか（false なら端末の位置情報に一切触れない） */
+  useLocation: boolean;
+  /** QRが読めないときの打刻（所属部署への打刻）で現在地を取得するか */
+  noQrUseLocation: boolean;
   /** GPS＋自撮り打刻を使えるか（QR必須のスタッフで、所属部署が有効にしている） */
   selfiePunchAvailable: boolean;
 }

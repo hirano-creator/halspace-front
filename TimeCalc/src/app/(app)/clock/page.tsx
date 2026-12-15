@@ -45,7 +45,15 @@ function formatUnclosedDate(date: string) {
  * QRが読めないとき（停電・店舗PCの停止など）の打刻。
  * 押した時刻で記録し、管理者・店長の承認後に勤怠へ反映される。普段は閉じておく。
  */
-function NoQrPunch({ status, onPunched }: { status: ClockStatusResponse["status"]; onPunched: () => void }) {
+function NoQrPunch({
+  status,
+  useLocation,
+  onPunched,
+}: {
+  status: ClockStatusResponse["status"];
+  useLocation: boolean;
+  onPunched: () => void;
+}) {
   const [open, setOpen] = useState(false);
 
   if (!open) {
@@ -74,6 +82,7 @@ function NoQrPunch({ status, onPunched }: { status: ClockStatusResponse["status"
         token={null}
         mode="full"
         noQr
+        useLocation={useLocation}
         canClockIn={status.canClockIn}
         canClockOut={status.canClockOut}
         canOutStart={status.canOutStart}
@@ -194,6 +203,7 @@ export default function ClockPage() {
           <AutoPunch
             departmentId={data.requestedDeptId as string}
             token={token || null}
+            useLocation={data.useLocation}
             onPunched={refetch}
           />
         ) : (
@@ -202,6 +212,7 @@ export default function ClockPage() {
             token={token || null}
             kind={data.qrKind}
             mode={data.qrKind ?? "full"}
+            useLocation={data.useLocation}
             canClockIn={data.status.canClockIn}
             canClockOut={data.status.canClockOut}
             canOutStart={data.status.canOutStart}
@@ -221,7 +232,7 @@ export default function ClockPage() {
         {data.clockMode !== "free" && (data.needsGuidance || data.qrTokenError) && (
           <>
             {data.selfiePunchAvailable && <SelfiePunch status={data.status} onPunched={refetch} />}
-            <NoQrPunch status={data.status} onPunched={refetch} />
+            <NoQrPunch status={data.status} useLocation={data.noQrUseLocation} onPunched={refetch} />
           </>
         )}
       </Card>

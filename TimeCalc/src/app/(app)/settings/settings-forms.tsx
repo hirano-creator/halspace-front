@@ -30,6 +30,7 @@ import {
   updateDepartmentGpsAction,
   updateDepartmentQrKindsAction,
   updateDepartmentKioskPunchAction,
+  updateDepartmentLocationAction,
   updateDepartmentSelfiePunchAction,
   updateDepartmentQrModeAction,
 } from "./client-actions";
@@ -645,6 +646,7 @@ export interface DepartmentWithGps {
   latitude: number | null;
   longitude: number | null;
   allowedRadiusMeters: number | null;
+  locationEnabled: boolean;
   dailyQrEnabled: boolean;
   standardQrEnabled: boolean;
   attendQrEnabled: boolean;
@@ -1233,6 +1235,49 @@ function DepartmentGpsRow({
   );
 }
 
+/** 普段の打刻で現在地を使うかの設定行。オフでも登録済みの緯度・経度・半径は残る */
+function DepartmentLocationRow({
+  department,
+  onSaved,
+}: {
+  department: { id: string; locationEnabled: boolean };
+  onSaved?: () => void;
+}) {
+  const [state, formAction, pending] = useActionState(updateDepartmentLocationAction, initialState);
+
+  useEffect(() => {
+    if (state.success && !state.error) onSaved?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.success, state.error]);
+
+  return (
+    <form action={formAction} className="mt-2 flex flex-wrap items-center gap-4">
+      <input type="hidden" name="id" value={department.id} />
+      <label className="flex items-center gap-1.5 text-sm">
+        <input
+          type="checkbox"
+          name="locationEnabled"
+          defaultChecked={department.locationEnabled}
+          className="h-4 w-4 rounded border-border accent-[var(--primary)]"
+        />
+        打刻で現在地を使う
+      </label>
+      <button type="submit" disabled={pending} className={buttonSecondaryClass}>
+        {pending ? "保存中..." : "保存"}
+      </button>
+      <p className="w-full text-xs text-muted">
+        オフにすると、この部署の打刻ではスマホの現在地を取得も保存もしません（上の範囲チェックも行いません）。QRコードが必要などの決まりは変わりません。GPS＋自撮り打刻だけは、オフでも現在地を使います。
+      </p>
+      {state.error && (
+        <p className="w-full rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{state.error}</p>
+      )}
+      {state.success && !state.error && (
+        <p className="w-full rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">保存しました</p>
+      )}
+    </form>
+  );
+}
+
 /** 部署管理（選択中の会社の部署のみ表示。共通タブでは未所属の部署を表示） */
 export function DepartmentManager({
   departments,
@@ -1293,6 +1338,7 @@ export function DepartmentManager({
               <DepartmentCompanyRow department={d} companies={companies} onSaved={onSaved} />
             )}
             <DepartmentGpsRow department={d} onSaved={onSaved} />
+            <DepartmentLocationRow department={d} onSaved={onSaved} />
             <DepartmentQrModeRow department={d} onSaved={onSaved} />
             <DepartmentQrKindsRow department={d} onSaved={onSaved} />
             <DepartmentKioskPunchRow department={d} photoStorageReady={photoStorageReady} onSaved={onSaved} />

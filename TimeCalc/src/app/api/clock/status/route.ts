@@ -10,6 +10,7 @@ import {
   getClockStatus,
   getTimelineWithCorrections,
 } from "@/lib/attendance/clock-service";
+import { usesLocation } from "@/lib/geo";
 import { todayString } from "@/lib/utils/time";
 import { dailyQrToken, toQrKind } from "@/lib/qr";
 import { isPhotoStorageReady } from "@/lib/storage/photo-storage";
@@ -59,6 +60,16 @@ export async function GET(request: Request) {
     (features.clockMode !== "free" && (!qrKind || !requestedDeptId)) ||
     (!bypassDailyQrCheck && !!department?.dailyQrEnabled && !tokenParam);
 
+  // QRが読めないときの打刻は、QRで開いた店舗ではなく所属部署への打刻になる（/api/clock/punch と同じ）
+  const homeDepartmentId = me?.departmentId ?? null;
+  const homeDepartment =
+    homeDepartmentId === (department?.id ?? null)
+      ? department
+      : homeDepartmentId
+        ? await prisma.department.findUnique({ where: { id: homeDepartmentId } })
+        : null;
+  const locationUser = { gpsCheckEnabled: me?.gpsCheckEnabled ?? true };
+
   const body: ClockStatusResponse = {
     viewer: { id: viewer.id, name: viewer.name },
     department: department ? { id: department.id, name: department.name } : null,
@@ -84,6 +95,8 @@ export async function GET(request: Request) {
     qrTokenError,
     needsGuidance,
     clockMode: features.clockMode,
+    useLocation: usesLocation(locationUser, department),
+    noQrUseLocation: usesLocation(locationUser, homeDepartment),
     selfiePunchAvailable: await isSelfiePunchAvailable(me?.departmentId ?? null, features.clockMode),
   };
 

@@ -30,3 +30,25 @@ export function isWithinRadius(
 ): boolean {
   return distanceMeters(centerLat, centerLon, targetLat, targetLon) <= radiusMeters;
 }
+
+/**
+ * 普段の打刻（ボタン・QR・スキャン即打刻）で現在地を使うか。
+ * 部署の「打刻で現在地を使う」か、社員の「GPS位置情報チェック」のどちらかがオフなら使わない。
+ * false のときは、画面は現在地を取得せず、サーバーは送られてきても判定にも保存にも使わない。
+ */
+export function usesLocation(
+  user: { gpsCheckEnabled: boolean },
+  department: { locationEnabled: boolean } | null,
+): boolean {
+  return user.gpsCheckEnabled && (department?.locationEnabled ?? true);
+}
+
+/** フォームの lat / lng を読む。現在地を使わない設定なら、古い画面などから送られてきても捨てる */
+export function readPosition(formData: FormData, enabled: boolean): { lat: number | null; lng: number | null } {
+  if (!enabled) return { lat: null, lng: null };
+  const read = (name: string) => {
+    const raw = formData.get(name);
+    return raw !== null && raw !== "" ? Number(raw) : null;
+  };
+  return { lat: read("lat"), lng: read("lng") };
+}

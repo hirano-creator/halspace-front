@@ -18,7 +18,7 @@ import { toQrKind } from "@/lib/qr";
 import { toClockEventType, CLOCK_EVENT_LABELS } from "@/lib/attendance/clock";
 import { NO_QR_PENDING } from "@/lib/attendance/clock-service";
 import { registerPunch } from "@/lib/attendance/punch-service";
-import { distanceMeters } from "@/lib/geo";
+import { distanceMeters, readPosition, usesLocation } from "@/lib/geo";
 import { resolveClockDepartment, checkGps, calcLateMinutes } from "../_shared";
 import type { PunchState } from "@/app/(app)/clock/types";
 
@@ -94,10 +94,7 @@ export async function POST(request: Request) {
   // 打刻に記録する部署（QR経由なら店舗、それ以外は所属部署）
   const departmentId = department?.id ?? null;
 
-  const latRaw = formData.get("lat");
-  const lngRaw = formData.get("lng");
-  const lat = latRaw !== null && latRaw !== "" ? Number(latRaw) : null;
-  const lng = lngRaw !== null && lngRaw !== "" ? Number(lngRaw) : null;
+  const { lat, lng } = readPosition(formData, usesLocation(me, department));
 
   const gps = checkGps(me, department, lat, lng);
   if (!gps.ok) {

@@ -1,7 +1,7 @@
 "use client";
 
 // 出勤・退勤QRのスキャン即打刻（「スキャン即打刻」設定のスタッフ専用）
-// マウント時に一度だけ GPS取得 → autoPunchAction を自動実行する。
+// マウント時に一度だけ GPS取得（現在地を使う設定のときだけ）→ autoPunchAction を自動実行する。
 // 成功後は router.replace で ?kind=attend を外し、リロード等での再実行を防ぐ。
 
 import { useActionState, useEffect, useRef, useState } from "react";
@@ -25,10 +25,13 @@ const initialState: AutoPunchState = {
 export function AutoPunch({
   departmentId,
   token,
+  useLocation,
   onPunched,
 }: {
   departmentId: string;
   token: string | null;
+  /** 現在地を取得して送るか（false なら端末の位置情報に触れず、すぐ打刻する） */
+  useLocation: boolean;
   /** 打刻成功後に呼ぶ（現在状態・タイムライン再取得のトリガー用） */
   onPunched?: () => void;
 }) {
@@ -40,14 +43,14 @@ export function AutoPunch({
   const forceRef = useRef<HTMLInputElement>(null);
   const confirmRef = useRef<HTMLInputElement>(null);
   const fired = useRef(false);
-  const [locating, setLocating] = useState(true);
+  const [locating, setLocating] = useState(useLocation);
 
   // StrictMode / 再レンダーでの多重発火を防ぎつつ、マウント時に一度だけ自動打刻する
   useEffect(() => {
     if (fired.current) return;
     fired.current = true;
 
-    if (!("geolocation" in navigator)) {
+    if (!useLocation || !("geolocation" in navigator)) {
       setLocating(false);
       formRef.current?.requestSubmit();
       return;
@@ -67,7 +70,7 @@ export function AutoPunch({
       },
       { enableHighAccuracy: true, timeout: 10000 },
     );
-  }, []);
+  }, [useLocation]);
 
   // 打刻確定後だけURLからkind/tokenを外す（打刻済み表示・確認待ちはボタン操作の余地を残す）
   useEffect(() => {

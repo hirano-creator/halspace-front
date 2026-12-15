@@ -117,6 +117,14 @@ export async function updateDepartmentKioskPunchAction(
   return patchForm(`/api/settings/departments/${id}/kiosk-punch`, formData);
 }
 
+export async function updateDepartmentLocationAction(
+  _prev: SettingsFormState,
+  formData: FormData,
+): Promise<SettingsFormState> {
+  const id = String(formData.get("id") ?? "");
+  return patchForm(`/api/settings/departments/${id}/location`, formData);
+}
+
 export async function updateDepartmentSelfiePunchAction(
   _prev: SettingsFormState,
   formData: FormData,

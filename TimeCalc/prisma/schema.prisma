@@ -58,6 +58,9 @@ model Department {
   latitude            Float? // 店舗の緯度（GPS打刻判定用。未設定ならGPS判定をスキップ）
   longitude           Float? // 店舗の経度
   allowedRadiusMeters Int? // 打刻を許可する半径（m）。latitude/longitudeとセットで設定
+  // false の場合、普段の打刻（ボタン・QR・スキャン即打刻）で現在地を取得も保存もしない（範囲チェックもしない）。
+  // 座標・半径は残すので、true に戻せば元の範囲チェックに戻る。GPS＋自撮り打刻はこの設定に関係なく現在地を使う
+  locationEnabled     Boolean      @default(true)
   dailyQrEnabled      Boolean      @default(false) // trueの場合、打刻QRのURLに当日限り有効なトークンを要求する
   standardQrEnabled   Boolean      @default(true) // 標準QR（4ボタン）をQR表示画面に表示するか
   attendQrEnabled     Boolean      @default(true) // 出勤・退勤QRをQR表示画面に表示するか

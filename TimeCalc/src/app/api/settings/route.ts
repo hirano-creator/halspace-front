@@ -71,6 +71,7 @@ export async function GET(request: Request) {
       latitude: d.latitude,
       longitude: d.longitude,
       allowedRadiusMeters: d.allowedRadiusMeters,
+      locationEnabled: d.locationEnabled,
       dailyQrEnabled: d.dailyQrEnabled,
       standardQrEnabled: d.standardQrEnabled,
       attendQrEnabled: d.attendQrEnabled,

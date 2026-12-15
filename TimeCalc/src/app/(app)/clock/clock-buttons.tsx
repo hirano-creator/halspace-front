@@ -1,7 +1,7 @@
 "use client";
 
 // 打刻ボタン（出勤・退勤・外出・戻り）
-// Geolocation取得 → punchAction呼び出し。状態に応じて押せるボタンのみ活性化し誤打刻を防ぐ。
+// Geolocation取得（現在地を使う設定のときだけ）→ punchAction呼び出し。状態に応じて押せるボタンのみ活性化し誤打刻を防ぐ。
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { punchAction, saveEventReasonAction } from "./client-actions";
@@ -83,6 +83,7 @@ export function ClockButtons({
   canOutStart,
   canOutEnd,
   noQr = false,
+  useLocation,
   onPunched,
 }: {
   departmentId: string | null;
@@ -97,6 +98,8 @@ export function ClockButtons({
   canOutEnd: boolean;
   /** QRが読めないときの打刻（承認待ちで記録される） */
   noQr?: boolean;
+  /** 現在地を取得して送るか（false なら端末の位置情報に触れず、すぐ打刻する） */
+  useLocation: boolean;
   /** 打刻成功後に呼ぶ（現在状態・タイムライン再取得のトリガー用） */
   onPunched?: () => void;
 }) {
@@ -119,7 +122,7 @@ export function ClockButtons({
     setGeoError(null);
     if (typeRef.current) typeRef.current.value = type;
 
-    if (!("geolocation" in navigator)) {
+    if (!useLocation || !("geolocation" in navigator)) {
       formRef.current?.requestSubmit();
       return;
     }
