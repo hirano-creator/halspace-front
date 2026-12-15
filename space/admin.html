@@ -2504,10 +2504,10 @@ function renderUserDetail() {
         ${isSelf ? `<button class="btn btn-outline btn-xs" onclick="switchSection('system');openPwForm()">変更する</button>`
           : canResetPw ? `<button class="btn btn-outline btn-xs" id="detResetPwBtn" onclick="issueTempPassword(${u.id})"><i class="fa-solid fa-key"></i> 仮パスワードを発行</button>` : ''}
       </div>
-      <div class="setrow" id="detTempPwRow" style="display:none;">
-        <div class="t"><b>仮パスワード</b><span>本人に伝えてください。</span></div>
-        <input type="text" class="form-input" id="detTempPw" readonly style="font-family:monospace;width:160px;background:var(--bg);">
-        <button class="btn btn-outline btn-xs" onclick="navigator.clipboard.writeText(document.getElementById('detTempPw').value);showToast('パスワードをコピーしました','success')"><i class="fa-solid fa-copy"></i></button>
+      <div class="setrow" id="detTempPwRow" data-uid="${u.id}" style="${isSuperAdmin && canResetPw ? '' : 'display:none;'}">
+        <div class="t"><b>仮パスワード</b><span id="detTempPwNote">読み込み中…</span></div>
+        <input type="text" class="form-input" id="detTempPw" aria-label="仮パスワード" readonly style="display:none;font-family:monospace;width:160px;background:var(--bg);">
+        <button class="btn btn-outline btn-xs" id="detTempPwCopy" title="コピー" style="display:none;" onclick="navigator.clipboard.writeText(document.getElementById('detTempPw').value);showToast('パスワードをコピーしました','success')"><i class="fa-solid fa-copy"></i></button>
       </div>`;
   } else {
     const roleOpts = [['general', '一般会員'], ['admin', '管理者'], ...(isSuperAdmin || u.role === 'super_admin' ? [['super_admin', 'Super Admin']] : [])]
@@ -2555,6 +2555,29 @@ function renderUserDetail() {
     <div>${pane}</div>`;
 
   if (userDetTab === 'log') loadDetailLogs('userLogPane', { user_id: u.id }, false);
+  if (userDetTab === 'sec' && isSuperAdmin && canResetPw) loadDetTempPassword(u.id);
+}
+
+/* 「セキュリティ」タブの仮パスワード欄。開いただけで見えるのは super_admin のみ。
+   本人がパスワードを変更するとサーバー側で消えるため、その後は404になる */
+async function loadDetTempPassword(id) {
+  const row = document.getElementById('detTempPwRow');
+  const res = await apiFetch(`/admin/users/${id}/temp-password`);
+  const pw  = res?.ok ? (await res.json()).temp_password : '';
+  // 待っている間に別の人へ移った・新しく発行した場合は、古い結果で上書きしない
+  if (!row?.isConnected || document.getElementById('detTempPw').value) return;
+  showDetTempPassword(id, pw, res?.status === 404
+    ? '表示できる仮パスワードはありません（本人が変更済みです）。必要なら新しく発行してください。'
+    : '仮パスワードを読み込めませんでした。');
+}
+function showDetTempPassword(id, pw, emptyNote = '') {
+  const row = document.getElementById('detTempPwRow');
+  if (!row || row.dataset.uid !== String(id)) return;
+  row.style.display = '';
+  document.getElementById('detTempPw').value = pw || '';
+  document.getElementById('detTempPw').style.display = pw ? '' : 'none';
+  document.getElementById('detTempPwCopy').style.display = pw ? '' : 'none';
+  document.getElementById('detTempPwNote').textContent = pw ? '本人に伝えてください。本人がパスワードを変更すると表示されなくなります。' : emptyNote;
 }
 
 /* 基本タブのその場編集。APIは「送った項目だけ変える」ので1項目ずつ送る */
@@ -2621,9 +2644,9 @@ async function issueTempPassword(id, fromModal = false) {
       document.getElementById('userModalPw').value = data.temp_password ?? '';
       document.getElementById('userModalPwHint').textContent = 'ユーザーに伝えてください。';
       document.getElementById('userModalPwArea').style.display = '';
+      if (isSuperAdmin) showDetTempPassword(id, data.temp_password);   // 後ろの詳細に古い値を残さない
     } else {
-      const row = document.getElementById('detTempPwRow');
-      if (row) { row.style.display = ''; document.getElementById('detTempPw').value = data.temp_password ?? ''; }
+      showDetTempPassword(id, data.temp_password);
     }
     showToast('新しい仮パスワードを発行しました', 'success');
   } else {
