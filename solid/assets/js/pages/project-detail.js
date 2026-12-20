@@ -2116,6 +2116,53 @@ function avatarCls(role, solidType) {
   return '';
 }
 
+/* 既読（制作チームだけ）。チャット画面と同じく自分の発言にだけ出し、まだ誰も読んでいなければ出さない。
+   read_by は API が制作チームの自分の発言にだけ付ける（お客様連絡は null） */
+function readHtml(c) {
+  const by = c.read_by;
+  if (!Array.isArray(by) || !by.length) return '';
+  return `<button type="button" class="cr-read" data-read="${c.id}" title="読んだ人を見る">既読 ${by.length}</button>`;
+}
+
+function closeReadPops() {
+  document.querySelectorAll('#chatMessages .cr-read-pop').forEach(p => p.remove());
+}
+
+function toggleReadPop(btn) {
+  const already = btn.parentElement.querySelector('.cr-read-pop');
+  closeReadPops();
+  if (already) return;
+  const c = comments.find(x => String(x.id) === btn.dataset.read);
+  if (!c?.read_by?.length) return;
+  const rows = c.read_by.map(r => `<div class="row">
+      <div class="cr-av rd" style="background:var(--blue)">${escapeHtml(String(r.name ?? '?').charAt(0))}</div>
+      <span>${escapeHtml(r.name ?? '')}</span></div>`).join('');
+  const pop = document.createElement('div');
+  pop.className = 'cr-read-pop';
+  pop.innerHTML = `<div class="hd">既読 ${c.read_by.length}人</div>${rows}`;
+  btn.insertAdjacentElement('afterend', pop);
+}
+
+/* 自動更新で既読だけが変わったとき、スクロール位置や編集中の入力を動かさずに既読表示だけ差し替える */
+function refreshReads(fresh) {
+  const box = document.getElementById('chatMessages');
+  const byId = new Map((fresh ?? []).map(c => [String(c.id), c]));
+  comments.forEach(c => {
+    const f = byId.get(String(c.id));
+    if (!f || JSON.stringify(f.read_by ?? null) === JSON.stringify(c.read_by ?? null)) return;
+    c.read_by = f.read_by;
+    const slot = box.querySelector(`[data-id="${c.id}"] .cr-read-slot`);
+    if (slot) slot.innerHTML = readHtml(c);
+  });
+}
+
+/* 既読の数を押すと読んだ人を出す。外を押したら閉じる */
+document.addEventListener('click', e => {
+  const btn = e.target.closest('#chatMessages .cr-read');
+  if (btn) { e.stopPropagation(); toggleReadPop(btn); return; }
+  if (!e.target.closest('.cr-read-pop')) closeReadPops();
+});
+
 function renderChat() {
   const box  = document.getElementById('chatMessages');
   // 最下部付近にいるときだけ自動スクロール（過去ログを読んでいる最中は位置を保持）
@@ -2210,6 +2257,7 @@ function renderChat() {
           <span class="chat-meta-name">${isMine ? 'あなた' : userName}</span>
           <span>${roleLabel(role, solidType)}</span>
           <span>${(c.created_at||'').split(' ')[1] || c.created_at || ''}</span>
+          ${isMine ? `<span class="cr-read-slot">${readHtml(c)}</span>` : ''}
           ${editedMark}
           ${replyBtn}
           ${reactBtn}
@@ -3153,6 +3201,8 @@ async function init() {
       }
     }
     const deadlineChanged = deadlineSig(updated) !== deadlineSig(project);
+    // 既読だけが変わったとき（相手が制作チームを読んだ）は既読表示だけ差し替える
+    if (!commentsChanged) refreshReads(updated.comments);
 
     project  = updated;
     comments = project.comments ?? [];
