@@ -5423,6 +5423,11 @@ function initMergeSelect() {
 
   document.getElementById('printSelBtn')?.addEventListener('click', printSelectedFiles);
   document.getElementById('downloadSelBtn')?.addEventListener('click', downloadSelectedFiles);
+  const saveDirBtn = document.getElementById('saveDirSelBtn');
+  if (saveDirBtn && wnCanSaveToFolder()) {
+    saveDirBtn.style.display = '';
+    saveDirBtn.addEventListener('click', saveSelectedToFolder);
+  }
   initBulkConvert();
   initBarGroups();
 }
@@ -5729,6 +5734,116 @@ async function downloadSelectedFiles() {
 }
 
 /* ────────────────────────────────
+   選択ファイルをパソコンの指定フォルダーへ保存（PC の Chrome / Edge のみ）
+
+   ZIP にせずファイルのまま置く。中身は受信しながら書き込むので、大きいファイルでも
+   メモリに溜めない。同じ名前があれば (2) を付け、既存のファイルは上書きしない。
+   ──────────────────────────────── */
+const WN_SAVE_STALL_MS = 60_000;   // この間データが届かなければ、そのファイルをあきらめる
+
+function wnCanSaveToFolder() {
+  return typeof window.showDirectoryPicker === 'function'
+    && !window.matchMedia?.('(pointer: coarse)').matches;
+}
+
+/* Windows で使えない名前（記号・末尾の点や空白・CON などの予約名）を直す */
+function wnLocalFileName(name) {
+  const safe = (name || '').replace(/[\\\x00-\x1f]/g, '_').replace(/[. ]+$/, '') || 'file';
+  return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(safe) ? `_${safe}` : safe;
+}
+
+/* 1件を受信しながら書き込む。失敗したら、作りかけのファイルを残さず例外を投げる */
+async function wnSaveFileToDir(dir, file, name) {
+  const ctl = new AbortController();
+  let timer;
+  const arm = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => ctl.abort(new Error('通信が止まったため中断しました')), WN_SAVE_STALL_MS);
+  };
+  let created = false, writable = null;
+  try {
+    arm();
+    const meta = await wnFetch(`/wn/files/${file.id}/view`, { signal: ctl.signal });
+    if (!meta || !meta.ok) throw new Error('ファイルを取得できませんでした');
+    const { url } = await meta.json();
+    if (!url) throw new Error('ファイルを取得できませんでした');
+    const res = await fetch(url, { signal: ctl.signal });
+    if (!res.ok) throw new Error('ファイルを取得できませんでした');
+    clearTimeout(timer);
+
+    const handle = await dir.getFileHandle(name, { create: true });
+    created = true;
+    writable = await handle.createWritable();
+    const reader = res.body?.getReader();
+    while (reader) {
+      arm();
+      const { done, value } = await reader.read();
+      clearTimeout(timer);   // 書き込み待ち（遅い共有サーバーなど）は時間切れに数えない
+      if (done) break;
+      await writable.write(value);
+    }
+    await writable.close();
+  } catch (e) {
+    ctl.abort();
+    if (writable) await writable.abort().catch(() => {});
+    if (created) await dir.removeEntry(name).catch(() => {});
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function saveSelectedToFolder() {
+  if (downloadBusy) return;
+  const sel = selectedIds.map(id => allFiles.find(f => String(f.id) === String(id))).filter(Boolean);
+  if (!sel.length) return;
+
+  const btns = ['downloadSelBtn', 'saveDirSelBtn'].map(id => document.getElementById(id));
+  downloadBusy = true;
+  btns.forEach(b => { if (b) b.disabled = true; });
+  const failed = [];
+  try {
+    // クリック直後でないと開けないので、ほかの await より前に呼ぶ
+    const dir = await window.showDirectoryPicker({ id: 'whatsno-save', mode: 'readwrite' });
+    wnSetOutLabel(null, '準備中');
+
+    // Windows・Mac は大文字と小文字を区別しないので、揃えてから比べる
+    const key   = n => n.normalize('NFC').toLowerCase();
+    const names = new Set();
+    for await (const n of dir.keys()) names.add(key(n));
+    const used = { has: n => names.has(key(n)), add: n => names.add(key(n)) };
+
+    // 直列処理（API保護のため並列にしない）
+    for (let i = 0; i < sel.length; i++) {
+      const f = sel[i];
+      wnSetOutLabel(null, `保存中 ${i + 1}/${sel.length}`);
+      try {
+        await wnSaveFileToDir(dir, f, wnUniqueZipEntry(wnLocalFileName(f.file_name), used));
+      } catch (e) {
+        console.error('[saveSelectedToFolder]', f.file_name, e);
+        failed.push(f.file_name);
+      }
+    }
+
+    const ok = sel.length - failed.length;
+    if (failed.length) {
+      wnShowToast(`${ok ? `${ok}件を「${dir.name}」フォルダーに保存、` : ''}${failed.length}件は保存できませんでした（${failed.slice(0, 3).join('、')}${failed.length > 3 ? ' ほか' : ''}）`, ok ? 'warning' : 'danger');
+    } else {
+      wnShowToast(`${ok}件を「${dir.name}」フォルダーに保存しました`, 'success');
+    }
+  } catch (err) {
+    if (err?.name !== 'AbortError') {   // AbortError = フォルダー選択のキャンセル
+      console.error('[saveSelectedToFolder]', err);
+      wnShowToast('このフォルダーには保存できませんでした。別のフォルダーを選んでください', 'danger');
+    }
+  } finally {
+    downloadBusy = false;
+    wnSetOutLabel(null, '出力', true);
+    updateMergeActionBar();
+  }
+}
+
+/* ────────────────────────────────
    選択ファイルの形式（拡張子）の一括変換
 
    名前だけ変えると中身と合わず開けなくなるので、中身ごと変換する（wn-convert.js）。
@@ -6029,6 +6144,8 @@ function updateMergeActionBar() {
   if (lbl)      lbl.textContent = canMerge ? `${nMerge}件を結合` : '結合';
   const dlBtn = document.getElementById('downloadSelBtn');
   if (dlBtn && !downloadBusy) dlBtn.disabled = sel.length === 0;
+  const saveDirBtn = document.getElementById('saveDirSelBtn');
+  if (saveDirBtn && !downloadBusy) saveDirBtn.disabled = sel.length === 0;
   if (emailBtn) emailBtn.disabled = selectedIds.length === 0;
   const lineBtn = document.getElementById('lineSelBtn');
   if (lineBtn) lineBtn.disabled = selectedIds.length === 0;
