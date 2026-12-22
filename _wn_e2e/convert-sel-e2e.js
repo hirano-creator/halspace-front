@@ -26,7 +26,8 @@ function check(name, ok, detail = '') {
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  page.on('dialog', d => d.accept());
+  let accept = true; const dialogs = [];
+  page.on('dialog', d => { dialogs.push(d.message()); return accept ? d.accept() : d.dismiss(); });
   await page.route('**/api/wn/**', r => r.fulfill({ json: { data: [] } }));
   await page.goto(`${ORIGIN}/whatsno/app/dashboard.html`, { waitUntil: 'load' });
   await page.waitForTimeout(800);
@@ -53,7 +54,9 @@ function check(name, ok, detail = '') {
   await page.evaluate(() => {
     window.__saved = []; window.__up = []; window.__toasts = [];
     window.wnSaveBlob = (blob, name) => window.__saved.push({ blob, name });
-    window.wnUploadFile = async (file, o) => { window.__up.push({ file, name: file.name, type: file.type, ...o }); return {}; };
+    window.wnUploadFile = async (file, o) => { if (window.__upFail) return undefined; window.__up.push({ file, name: file.name, type: file.type, ...o }); return { data: { id: 900 + window.__up.length } }; };
+    window.__del = [];
+    window.wnDeleteFile = async id => { if (window.__delFail) return false; window.__del.push(String(id)); return true; };
     window.loadFiles = async () => {};
     window.wnShowToast = (m, k) => window.__toasts.push([m, k]);
     /* 保存先（フォルダー7）に photo.tif がすでにある */
@@ -134,6 +137,31 @@ function check(name, ok, detail = '') {
   r = await run(['6'], 'jpg', 'save');
   check('全部失敗ならモーダルを閉じない', r.open && r.toasts[0][1] === 'danger');
   await click('#bulkConvertCancelBtn');
+
+  /* 元の図面を残す・残さない */
+  const del = () => page.evaluate(() => { const d = window.__del; window.__del = []; return d.join(); });
+  check('「残す」・ダウンロードでは1件も削除せず確認も出さない', (await del()) === '' && !dialogs.length);
+  r = await run(['1', '3'], 'tif', 'replace');
+  check('「残さない」は確認のうえ元を削除', (await del()) === '1,3' && dialogs.length === 1 && /元の図面2件を削除/.test(dialogs[0]) && /2件は削除しました/.test(r.toasts[0][0]), r.toasts[0][0]);
+  await pick(['3']); await click('#convertSelBtn');
+  check('開き直すと「残す」に戻る', await page.evaluate(() => bulkConvertDest() === 'save'));
+  await click('input[name="bulkConvertDest"][value="replace"]');
+  await page.screenshot({ path: path.join(SHOTS, 'convert-modal-replace.png') });
+  accept = false; await click('#bulkConvertExecBtn'); accept = true;
+  check('確認で「いいえ」なら何もしない', await page.evaluate(() => !bulkConvertBusy && !window.__up.length && !window.__del.length));
+  await click('#bulkConvertCancelBtn');
+  r = await run(['6', '3'], 'webp', 'replace');
+  check('変換に失敗したファイルの元は消さない', (await del()) === '3');
+  await page.evaluate(() => { window.__upFail = true; });
+  r = await run(['3'], 'tif', 'replace');
+  check('保存を確認できないときは元を消さない', (await del()) === '' && r.toasts[0][1] === 'danger', r.toasts[0][0]);
+  await click('#bulkConvertCancelBtn');
+  await page.evaluate(() => { window.__upFail = false; allFiles.find(f => f.id === '3').can_edit = false; });
+  r = await run(['3', '2'], 'tif', 'replace');
+  check('ほかの人のファイルは残す', (await del()) === '2');
+  await page.evaluate(() => { window.__delFail = true; });
+  r = await run(['1'], 'tif', 'replace');
+  check('元を削除できなければ知らせる', r.toasts.length === 1 && /削除できず残って/.test(r.toasts[0][0]), r.toasts[0][0]);
 
   /* 中止 */
   await pick(['1', '2', '3']);

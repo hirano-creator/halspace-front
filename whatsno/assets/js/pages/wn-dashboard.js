@@ -5682,7 +5682,8 @@ async function downloadSelectedFiles() {
    選択ファイルの形式（拡張子）の一括変換
 
    名前だけ変えると中身と合わず開けなくなるので、中身ごと変換する（wn-convert.js）。
-   元ファイルには触らず、変換後を新しいファイルとして保存するかダウンロードする。
+   変換後は新しいファイルとして保存するかダウンロードする。元ファイルは既定で残し、
+   「残さない」を選んだときだけ、変換後の保存がすべて成功したものを削除する。
    ──────────────────────────────── */
 let bulkConvertBusy   = false;
 let bulkConvertAbort  = false;
@@ -5700,6 +5701,7 @@ function initBulkConvert() {
     $('bulkConvertCancelBtn').disabled = true;
   });
   $('bulkConvertExecBtn')?.addEventListener('click', executeBulkConvert);
+  document.querySelectorAll('input[name="bulkConvertDest"]').forEach(r => r.addEventListener('change', renderBulkConvert));
   $('bulkConvertTargets')?.addEventListener('click', e => {
     const b = e.target.closest('button[data-target]');
     if (!b || bulkConvertBusy) return;
@@ -5714,10 +5716,17 @@ function openBulkConvertModal() {
   if (!usable('')) { wnShowToast('変換できるのはPDFと画像です', 'info'); return; }
   if (!usable(bulkConvertTarget)) bulkConvertTarget = WN_CONVERT_TARGETS.find(t => usable(t.value)).value;
   document.getElementById('bulkConvertProgress').style.display = 'none';
+  // 削除を伴う「残さない」が前回のまま残っていると事故になるので、開くたびに「残す」へ戻す
+  if (bulkConvertDest() === 'replace') document.querySelector('input[name="bulkConvertDest"][value="save"]').checked = true;
   setBulkConvertBusy(false);
   const el = document.getElementById('bulkConvertModal');
   if (el.classList.contains('hidden')) wnLockBodyScroll();
   el.classList.remove('hidden');
+}
+
+/* 'save' = 保存して元も残す / 'replace' = 保存して元は残さない / 'download' */
+function bulkConvertDest() {
+  return document.querySelector('input[name="bulkConvertDest"]:checked')?.value ?? 'save';
 }
 
 function closeBulkConvertModal() {
@@ -5757,6 +5766,11 @@ function renderBulkConvert() {
       : states[i] === 'same' ? `すでに${target.label}` : '変換できません';
     return `<div class="cv-row${states[i] === 'ok' ? '' : ' skip'}"><span title="${h(f.file_name)}">${h(f.file_name)}</span><span>${right}</span></div>`;
   }).join('');
+  const rn = document.getElementById('bulkConvertReplaceNote');
+  const keepN = bulkConvertFiles.filter((f, i) => states[i] === 'ok' && f.can_edit === false).length;
+  rn.style.display = bulkConvertDest() === 'replace' ? '' : 'none';
+  rn.textContent = '変換して保存できたものだけ、元の図面を削除します。過去のバージョン・タグ・コメントも消え、元に戻せません。'
+    + (keepN ? `ほかの人のファイル${keepN}件は削除できないため残ります。` : '');
   const exec = document.getElementById('bulkConvertExecBtn');
   exec.disabled = bulkConvertBusy || n === 0;
   exec.innerHTML = bulkConvertBusy
@@ -5781,9 +5795,19 @@ async function executeBulkConvert() {
   if (bulkConvertBusy) return;
   const target  = bulkConvertTarget;
   const quality = parseFloat(document.getElementById('bulkConvertQuality').value);
-  const save    = document.querySelector('input[name="bulkConvertDest"]:checked')?.value !== 'download';
+  const dest    = bulkConvertDest();
+  const save    = dest !== 'download';
   const files   = bulkConvertFiles.filter(f => wnConvertState(f.file_name, target) === 'ok');
   if (!files.length) return;
+
+  const canDelete = f => dest === 'replace' && f.can_edit !== false;
+  const nDelete = files.filter(canDelete).length;
+  if (nDelete) {
+    const hasPdf = target !== 'pdf' && files.some(f => canDelete(f) && wnConvertExt(f.file_name) === 'pdf');
+    if (!confirm(`変換後、元の図面${nDelete}件を削除します。過去のバージョン・タグ・コメントも消え、元に戻せません。\n`
+      + (hasPdf ? 'PDFは画像に変わるため、文字の検索や、拡大してもぼやけない表示はできなくなります。\n' : '')
+      + 'よろしいですか？')) return;
+  }
 
   const ABORT = new Error('abort');
   const SKIP  = new Error('枚数が多いため取りやめました');
@@ -5797,6 +5821,7 @@ async function executeBulkConvert() {
   setBulkConvertBusy(true);
   const outputs = [];          // ダウンロード用
   const failed  = [];
+  const undeleted = [];        // 変換はできたが元を削除できなかったもの
   let done = 0, saved = 0, aborted = false;
 
   // 直列処理（メモリ消費とAPI保護のため並列にしない）
@@ -5821,12 +5846,18 @@ async function executeBulkConvert() {
           checkAbort();
           progress(i, 0.7 + 0.3 * k / outs.length, `「${outs[k].name}」を保存中…`);
           const name = await wnFreeFileName(outs[k].name, f.folder_id);
-          await wnUploadFile(new File([outs[k].blob], name, { type: outs[k].blob.type }), {
+          const up = await wnUploadFile(new File([outs[k].blob], name, { type: outs[k].blob.type }), {
             folderId: f.folder_id || null,
             // 個人保管モードでも、社内共有のファイルから作ったものは同じ公開範囲にする
             shareToCompany: wnIsPersonalMode() && f.visibility === 'company',
           });
+          // 保存できた証拠（新しいファイルのID）がなければ失敗扱いにし、元を消さない
+          if (!up?.data?.id) throw new Error('保存を確認できませんでした');
           saved++;
+        }
+        if (canDelete(f)) {
+          const ok = await wnDeleteFile(f.id).catch(() => false);
+          if (!ok) undeleted.push(f.file_name);
         }
       } else {
         outputs.push(...outs);
@@ -5862,8 +5893,12 @@ async function executeBulkConvert() {
     wnShowToast(saved ? `中止しました（${saved}個は保存済みです）` : '中止しました', 'info');
   } else if (failed.length) {
     wnShowToast(`${done ? `${done}件を${label}に変換、` : ''}${failed.length}件は失敗しました（${failed.slice(0, 2).join('／')}${failed.length > 2 ? ' ほか' : ''}）`, done ? 'warning' : 'danger');
-  } else {
-    wnShowToast(`${done}件を${label}に変換${save ? 'して保存' : ''}しました`, 'success');
+  } else if (!undeleted.length) {
+    wnShowToast(`${done}件を${label}に変換${save ? 'して保存' : ''}しました`
+      + (nDelete ? `（元の図面${nDelete}件は削除しました）` : ''), 'success');
+  }
+  if (undeleted.length) {
+    wnShowToast(`変換後のファイルは保存しましたが、元の図面${undeleted.length}件を削除できず残っています（${undeleted.slice(0, 3).join('、')}）`, 'warning');
   }
   if (done && !aborted) {
     closeBulkConvertModal();
