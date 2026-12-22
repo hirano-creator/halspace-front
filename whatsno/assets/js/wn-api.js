@@ -1543,19 +1543,27 @@ function wnLoadScriptOnce(src) {
   return wnTiffScripts[src];
 }
 
-/* TIFF の ArrayBuffer → canvas。本体ページ（通常は1ページ目）を白背景で描く */
-async function wnTiffToCanvas(buffer) {
+async function wnLoadTiffLib() {
   if (typeof pako === 'undefined') {
     await wnLoadScriptOnce('https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako.min.js');
   }
   if (typeof UTIF === 'undefined') {
     await wnLoadScriptOnce('https://cdn.jsdelivr.net/npm/utif2@4.1.0/UTIF.js');
   }
+}
+
+/* TIFF の ArrayBuffer → canvas。本体ページ（通常は1ページ目）を白背景で描く */
+async function wnTiffToCanvas(buffer) {
+  await wnLoadTiffLib();
   const ifds = UTIF.decode(buffer);
   /* サムネイル用の縮小版 IFD が先頭に来るファイルもあるので、最大面積のページを選ぶ */
   const pages = ifds.filter(i => i.t256 && i.t257);
   if (!pages.length) throw new Error('TIFFの画像が見つかりません');
   const ifd = pages.reduce((a, b) => (b.t256[0] * b.t257[0] > a.t256[0] * a.t257[0] ? b : a), pages[0]);
+  return wnTiffPageToCanvas(buffer, ifd, ifds);
+}
+
+function wnTiffPageToCanvas(buffer, ifd, ifds) {
   UTIF.decodeImage(buffer, ifd, ifds);
   const rgba = UTIF.toRGBA8(ifd);
   const w = ifd.width, h = ifd.height;

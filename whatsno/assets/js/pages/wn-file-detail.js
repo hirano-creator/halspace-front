@@ -3437,40 +3437,59 @@ const CONVERT_MAP = {
   png:  [
     { value: 'jpg',  label: 'JPG',  quality: true },
     { value: 'webp', label: 'WebP', quality: true },
+    { value: 'tif',  label: 'TIF' },
   ],
   jpg:  [
     { value: 'png',  label: 'PNG' },
     { value: 'webp', label: 'WebP', quality: true },
+    { value: 'tif',  label: 'TIF' },
   ],
   jpeg: [
     { value: 'png',  label: 'PNG' },
     { value: 'webp', label: 'WebP', quality: true },
+    { value: 'tif',  label: 'TIF' },
   ],
   gif:  [
     { value: 'png',  label: 'PNG' },
     { value: 'jpg',  label: 'JPG',  quality: true },
+    { value: 'tif',  label: 'TIF' },
   ],
   webp: [
     { value: 'png',  label: 'PNG' },
     { value: 'jpg',  label: 'JPG',  quality: true },
+    { value: 'tif',  label: 'TIF' },
   ],
   svg: [
     { value: 'png',  label: 'PNG' },
+    { value: 'tif',  label: 'TIF' },
   ],
   heic: [
     { value: 'jpg',  label: 'JPG',  quality: true },
     { value: 'png',  label: 'PNG' },
     { value: 'webp', label: 'WebP', quality: true },
+    { value: 'tif',  label: 'TIF' },
   ],
   heif: [
     { value: 'jpg',  label: 'JPG',  quality: true },
     { value: 'png',  label: 'PNG' },
+    { value: 'tif',  label: 'TIF' },
+  ],
+  tif:  [
+    { value: 'jpg',  label: 'JPG',  quality: true },
+    { value: 'png',  label: 'PNG' },
+    { value: 'pdf',  label: 'PDF' },
+  ],
+  tiff: [
+    { value: 'jpg',  label: 'JPG',  quality: true },
+    { value: 'png',  label: 'PNG' },
+    { value: 'pdf',  label: 'PDF' },
   ],
   /* PDF */
   pdf: [
     { value: 'split', label: 'PDF分割',        split: true },
     { value: 'png',   label: 'PNG（各ページ）', pdfPage: true },
     { value: 'jpg',   label: 'JPG（各ページ）', pdfPage: true, quality: true },
+    { value: 'tif',   label: 'TIF（全ページを1ファイル）' },
   ],
   /* Excel */
   xlsx: [{ value: 'csv', label: 'CSV', sheet: true }],
@@ -3535,6 +3554,7 @@ function initConvert() {
 
     try {
       if (t.split)               await splitPdf();
+      else if (t.value === 'tif' || ['tif', 'tiff'].includes(ext)) await convertWithShared(t.value, parseFloat(qualSel.value));
       else if (t.pdfPage)        await convertPdfToImage(t.value, parseFloat(qualSel.value));
       else if (t.sheet)          await convertExcelToCsv();
       else if (t.value === 'xlsx') await convertCsvToExcel();
@@ -3573,6 +3593,24 @@ async function fetchFileBuffer() {
   const buf = await wnFetchFileBuffer(fileId);
   if (!buf) throw new Error('ファイルの取得失敗');
   return buf;
+}
+
+/* ── TIF への変換・TIF からの変換（一覧の一括変換と共通の wn-convert.js を使う） ── */
+async function convertWithShared(target, quality) {
+  setConvertProgress(5, 'ファイルを読み込み中…');
+  const outs = await wnConvertFile(fileData.file_name, await fetchFileBuffer(), target, {
+    quality,
+    onPage: (n, total) => setConvertProgress(Math.round(10 + n / total * 80), `ページ ${n}/${total} を変換中…`),
+  });
+  if (outs.length === 1) {
+    downloadBlob(outs[0].blob, outs[0].name);
+  } else {
+    const zip = new JSZip();
+    outs.forEach(o => zip.file(o.name, o.blob));
+    downloadBlob(await zip.generateAsync({ type: 'blob' }), `${fileData.file_name.replace(/\.[^.]+$/, '')}_images.zip`);
+  }
+  setConvertProgress(100, '完了');
+  wnShowToast('変換が完了しました', 'success');
 }
 
 /* ── 画像変換（PNG/JPG/WebP/HEIC/GIF/SVG/WebP → 各形式） ── */

@@ -2828,6 +2828,25 @@ body.select-mode .ig-post { cursor: pointer; user-select: none; }
   .scroll-top-btn { right: 14px; bottom: calc(72px + env(safe-area-inset-bottom)); }  /* ボトムナビ(60px)の上 */
 }
 
+/* 形式の一括変換モーダル */
+.cv-targets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.cv-targets button {
+  flex: 1 1 56px; min-height: 40px; padding: 8px 4px;
+  border: 1.5px solid var(--border); border-radius: 8px;
+  background: var(--white); color: var(--primary);
+  font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+}
+.cv-targets button[aria-checked="true"] { border-color: var(--accent); background: var(--accent); color: var(--white); }
+.cv-targets button:disabled { opacity: .4; cursor: default; }
+.cv-quality { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 10px; }
+.cv-quality select { width: auto; padding: 6px 10px; }
+.cv-list { max-height: 34vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+.cv-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; font-size: 13px; }
+.cv-row + .cv-row { border-top: 1px solid var(--border); }
+.cv-row > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-row > span:last-child { flex: 0 0 auto; white-space: nowrap; font-weight: 700; color: var(--accent); }
+.cv-row.skip > span { color: var(--muted); font-weight: 400; }
+
 /* 結合モーダル内の並べ替えリスト */
 #mergeFileList { max-height: 40vh; overflow-y: auto; margin-bottom: 12px; }
 .merge-item {

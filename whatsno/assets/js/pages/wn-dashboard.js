@@ -5423,6 +5423,7 @@ function initMergeSelect() {
 
   document.getElementById('printSelBtn')?.addEventListener('click', printSelectedFiles);
   document.getElementById('downloadSelBtn')?.addEventListener('click', downloadSelectedFiles);
+  initBulkConvert();
 }
 
 /* ────────────────────────────────
@@ -5677,6 +5678,200 @@ async function downloadSelectedFiles() {
   }
 }
 
+/* ────────────────────────────────
+   選択ファイルの形式（拡張子）の一括変換
+
+   名前だけ変えると中身と合わず開けなくなるので、中身ごと変換する（wn-convert.js）。
+   元ファイルには触らず、変換後を新しいファイルとして保存するかダウンロードする。
+   ──────────────────────────────── */
+let bulkConvertBusy   = false;
+let bulkConvertAbort  = false;
+let bulkConvertTarget = 'jpg';
+let bulkConvertFiles  = [];
+const WN_CONVERT_MANY_PAGES = 20;   // 1ファイルがこれを超える枚数に分かれるときは保存前に確認する
+
+function initBulkConvert() {
+  const $ = id => document.getElementById(id);
+  $('convertSelBtn')?.addEventListener('click', openBulkConvertModal);
+  $('bulkConvertClose')?.addEventListener('click', closeBulkConvertModal);
+  $('bulkConvertCancelBtn')?.addEventListener('click', () => {
+    if (!bulkConvertBusy) { closeBulkConvertModal(); return; }
+    bulkConvertAbort = true;
+    $('bulkConvertCancelBtn').disabled = true;
+  });
+  $('bulkConvertExecBtn')?.addEventListener('click', executeBulkConvert);
+  $('bulkConvertTargets')?.addEventListener('click', e => {
+    const b = e.target.closest('button[data-target]');
+    if (!b || bulkConvertBusy) return;
+    bulkConvertTarget = b.dataset.target;
+    renderBulkConvert();
+  });
+}
+
+function openBulkConvertModal() {
+  bulkConvertFiles = selectedIds.map(id => allFiles.find(f => String(f.id) === String(id))).filter(Boolean);
+  const usable = t => bulkConvertFiles.some(f => wnConvertState(f.file_name, t) === 'ok');
+  if (!usable('')) { wnShowToast('変換できるのはPDFと画像です', 'info'); return; }
+  if (!usable(bulkConvertTarget)) bulkConvertTarget = WN_CONVERT_TARGETS.find(t => usable(t.value)).value;
+  document.getElementById('bulkConvertProgress').style.display = 'none';
+  setBulkConvertBusy(false);
+  const el = document.getElementById('bulkConvertModal');
+  if (el.classList.contains('hidden')) wnLockBodyScroll();
+  el.classList.remove('hidden');
+}
+
+function closeBulkConvertModal() {
+  if (bulkConvertBusy) return;
+  const el = document.getElementById('bulkConvertModal');
+  if (!el.classList.contains('hidden')) wnUnlockBodyScroll();
+  el.classList.add('hidden');
+}
+
+function setBulkConvertBusy(busy) {
+  bulkConvertBusy = busy;
+  bulkConvertAbort = false;
+  const cancel = document.getElementById('bulkConvertCancelBtn');
+  cancel.disabled = false;
+  cancel.textContent = busy ? '中止' : 'キャンセル';
+  document.getElementById('bulkConvertClose').disabled = busy;
+  document.getElementById('bulkConvertQuality').disabled = busy;
+  document.querySelectorAll('input[name="bulkConvertDest"]').forEach(r => r.disabled = busy);
+  renderBulkConvert();
+}
+
+function renderBulkConvert() {
+  const target = WN_CONVERT_TARGETS.find(t => t.value === bulkConvertTarget);
+  const states = bulkConvertFiles.map(f => wnConvertState(f.file_name, target.value));
+  const n = states.filter(s => s === 'ok').length;
+
+  document.getElementById('bulkConvertTargets').innerHTML = WN_CONVERT_TARGETS.map(t => {
+    const usable = bulkConvertFiles.some(f => wnConvertState(f.file_name, t.value) === 'ok');
+    return `<button type="button" role="radio" data-target="${t.value}" aria-checked="${t === target}" ${bulkConvertBusy || !usable ? 'disabled' : ''}>${t.label}</button>`;
+  }).join('');
+  document.getElementById('bulkConvertQualityWrap').style.display = target.quality ? '' : 'none';
+  document.getElementById('bulkConvertNote').textContent = ['tif', 'pdf'].includes(target.value)
+    ? `複数ページのファイルも、1つの${target.label}にまとまります。`
+    : `複数ページのPDF・TIFは、1ページごとに1つの${target.label}になります。`;
+  document.getElementById('bulkConvertList').innerHTML = bulkConvertFiles.map((f, i) => {
+    const right = states[i] === 'ok' ? `→ .${target.value}`
+      : states[i] === 'same' ? `すでに${target.label}` : '変換できません';
+    return `<div class="cv-row${states[i] === 'ok' ? '' : ' skip'}"><span title="${h(f.file_name)}">${h(f.file_name)}</span><span>${right}</span></div>`;
+  }).join('');
+  const exec = document.getElementById('bulkConvertExecBtn');
+  exec.disabled = bulkConvertBusy || n === 0;
+  exec.innerHTML = bulkConvertBusy
+    ? '<i class="fa-solid fa-spinner fa-spin"></i> 変換中…'
+    : `<i class="fa-solid fa-rotate"></i> ${n}件を変換`;
+}
+
+/* 保存先に同じ名前があると、APIはそのファイルの新バージョンとして混ぜてしまう。
+   別物なので「名前 (2).拡張子」にずらす */
+async function wnFreeFileName(name, folderId) {
+  const dot = name.lastIndexOf('.');
+  for (let n = 1; n <= 50; n++) {
+    const cand = n === 1 ? name : `${name.slice(0, dot)} (${n})${name.slice(dot)}`;
+    const res = await wnGetFiles({ search: cand, folder: folderId || 'root', per_page: 120 });
+    if (res.error) throw new Error('保存先の確認に失敗しました');
+    if (!res.data.some(f => (f.file_name || '').toLowerCase() === cand.toLowerCase())) return cand;
+  }
+  throw new Error('同じ名前のファイルが多すぎます');
+}
+
+async function executeBulkConvert() {
+  if (bulkConvertBusy) return;
+  const target  = bulkConvertTarget;
+  const quality = parseFloat(document.getElementById('bulkConvertQuality').value);
+  const save    = document.querySelector('input[name="bulkConvertDest"]:checked')?.value !== 'download';
+  const files   = bulkConvertFiles.filter(f => wnConvertState(f.file_name, target) === 'ok');
+  if (!files.length) return;
+
+  const ABORT = new Error('abort');
+  const SKIP  = new Error('枚数が多いため取りやめました');
+  const checkAbort = () => { if (bulkConvertAbort) throw ABORT; };
+  const progress = (i, frac, text) => {
+    document.getElementById('bulkConvertProgress').style.display = 'block';
+    document.getElementById('bulkConvertProgressBar').style.width = `${Math.round((i + frac) / files.length * 100)}%`;
+    document.getElementById('bulkConvertProgressText').textContent = `(${i + 1}/${files.length}) ${text}`;
+  };
+
+  setBulkConvertBusy(true);
+  const outputs = [];          // ダウンロード用
+  const failed  = [];
+  let done = 0, saved = 0, aborted = false;
+
+  // 直列処理（メモリ消費とAPI保護のため並列にしない）
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    try {
+      checkAbort();
+      progress(i, 0, `「${f.file_name}」を取得中…`);
+      const buf = await wnFetchFileBuffer(f.id);
+      if (!buf) throw new Error('ファイルを取得できませんでした');
+      const outs = await wnConvertFile(f.file_name, buf, target, {
+        quality,
+        onPage: (n, total) => {
+          checkAbort();
+          if (n === 1 && save && total > WN_CONVERT_MANY_PAGES && !['tif', 'pdf'].includes(target)
+              && !confirm(`「${f.file_name}」は${total}ページあり、${total}個のファイルとして保存されます。よろしいですか？`)) throw SKIP;
+          progress(i, 0.2 + 0.5 * n / total, `「${f.file_name}」を変換中…${total > 1 ? ` ${n}/${total}ページ` : ''}`);
+        },
+      });
+      if (save) {
+        for (let k = 0; k < outs.length; k++) {
+          checkAbort();
+          progress(i, 0.7 + 0.3 * k / outs.length, `「${outs[k].name}」を保存中…`);
+          const name = await wnFreeFileName(outs[k].name, f.folder_id);
+          await wnUploadFile(new File([outs[k].blob], name, { type: outs[k].blob.type }), {
+            folderId: f.folder_id || null,
+            // 個人保管モードでも、社内共有のファイルから作ったものは同じ公開範囲にする
+            shareToCompany: wnIsPersonalMode() && f.visibility === 'company',
+          });
+          saved++;
+        }
+      } else {
+        outputs.push(...outs);
+      }
+      done++;
+    } catch (e) {
+      if (e === ABORT) { aborted = true; break; }
+      console.error('[executeBulkConvert]', f.file_name, e);
+      failed.push(`${f.file_name}: ${e.message}`);
+    }
+  }
+
+  try {
+    if (!save && !aborted && outputs.length === 1) {
+      wnSaveBlob(outputs[0].blob, outputs[0].name);
+    } else if (!save && !aborted && outputs.length) {
+      const zip = new JSZip();
+      const used = new Set();
+      outputs.forEach(o => zip.file(wnUniqueZipEntry(o.name, used), o.blob));
+      wnSaveBlob(await zip.generateAsync({ type: 'blob', compression: 'STORE' }),
+        wnZipName().replace(/_\d+件\.zip$/, `_${target}_${outputs.length}件.zip`));
+    }
+  } catch (e) {
+    console.error('[executeBulkConvert] zip', e);
+    failed.push('ZIPを作成できませんでした');
+    done = 0;
+  }
+
+  setBulkConvertBusy(false);
+  document.getElementById('bulkConvertProgress').style.display = 'none';
+  const label = WN_CONVERT_TARGETS.find(t => t.value === target).label;
+  if (aborted) {
+    wnShowToast(saved ? `中止しました（${saved}個は保存済みです）` : '中止しました', 'info');
+  } else if (failed.length) {
+    wnShowToast(`${done ? `${done}件を${label}に変換、` : ''}${failed.length}件は失敗しました（${failed.slice(0, 2).join('／')}${failed.length > 2 ? ' ほか' : ''}）`, done ? 'warning' : 'danger');
+  } else {
+    wnShowToast(`${done}件を${label}に変換${save ? 'して保存' : ''}しました`, 'success');
+  }
+  if (done && !aborted) {
+    closeBulkConvertModal();
+    if (selectMode) toggleSelectMode();
+  }
+  if (saved) await loadFiles();
+}
+
 function toggleSelectMode() {
   selectMode = !selectMode;
   document.body.classList.toggle('select-mode', selectMode);
@@ -5766,6 +5961,13 @@ function updateMergeActionBar() {
   // 並べるは種別を問わず2件以上あれば有効
   const alignBtn = document.getElementById('alignSelBtn');
   if (alignBtn) alignBtn.disabled = selectedIds.length < 2;
+  // 形式の変換はPDF・画像が1件でも含まれていれば有効（それ以外は飛ばす）
+  const cvBtn = document.getElementById('convertSelBtn');
+  if (cvBtn) {
+    const n = sel.filter(f => wnConvertState(f.file_name, '') === 'ok').length;
+    cvBtn.disabled = n === 0;
+    cvBtn.title = n === 0 ? 'PDF・画像を選択すると変換できます' : `PDF・画像${n}件を別の形式（JPG・PNG・TIFなど）に変換します`;
+  }
   // 印刷はPDF・画像が1件でも含まれていれば有効（それ以外は飛ばして印刷する）
   const printBtn = document.getElementById('printSelBtn');
   if (printBtn && !printBusy) {
