@@ -1093,7 +1093,8 @@ function initFolders() {
       wnOpenFolder(wnFindFolder(folderCard.dataset.folderId));
       return;
     }
-    if (!e.target.closest('#wnItemMenu')) wnCloseMenu();
+    /* 一括ピン留めは押した直後に「自分／全員」の小窓を出すので、そのクリックでは閉じない */
+    if (!e.target.closest('#wnItemMenu, #pinSelBtn')) wnCloseMenu();
   });
 
   document.addEventListener('keydown', e => {

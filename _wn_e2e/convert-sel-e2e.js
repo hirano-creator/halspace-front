@@ -71,6 +71,7 @@ function check(name, ok, detail = '') {
     if (el.disabled || !el.getClientRects().length) throw new Error('押せない: ' + el.id);
     el.click();
   });
+  const openConvert = async () => { await click('.mab-group:has(#convertSelBtn) .mab-gbtn'); await click('#convertSelBtn'); };
   const pick = ids => page.evaluate(ids => {
     if (!selectMode) toggleSelectMode();
     [...selectedIds].forEach(i => toggleMergeSelect(i)); ids.forEach(i => toggleMergeSelect(i));
@@ -78,7 +79,7 @@ function check(name, ok, detail = '') {
   }, ids);
   const run = async (ids, target, dest) => {
     await pick(ids);
-    await click('#convertSelBtn');
+    await openConvert();
     await click(`#bulkConvertTargets [data-target="${target}"]`);
     await click(`input[name="bulkConvertDest"][value="${dest}"]`);
     await click('#bulkConvertExecBtn');
@@ -97,7 +98,7 @@ function check(name, ok, detail = '') {
 
   await pick(['1', '2', '4', '5']);
   await page.screenshot({ path: path.join(SHOTS, 'convert-bar.png') });
-  await click('#convertSelBtn');
+  await openConvert();
   await click('#bulkConvertTargets [data-target="tif"]');
   const rows = await page.$$eval('#bulkConvertList .cv-row > span:last-child', e => e.map(x => x.textContent));
   check('一覧に変換後・変換済み・対象外を出す', JSON.stringify(rows) === '["→ .tif","→ .tif","すでにTIF","変換できません"]', JSON.stringify(rows));
@@ -143,7 +144,7 @@ function check(name, ok, detail = '') {
   check('「残す」・ダウンロードでは1件も削除せず確認も出さない', (await del()) === '' && !dialogs.length);
   r = await run(['1', '3'], 'tif', 'replace');
   check('「残さない」は確認のうえ元を削除', (await del()) === '1,3' && dialogs.length === 1 && /元の図面2件を削除/.test(dialogs[0]) && /2件は削除しました/.test(r.toasts[0][0]), r.toasts[0][0]);
-  await pick(['3']); await click('#convertSelBtn');
+  await pick(['3']); await openConvert();
   check('開き直すと「残す」に戻る', await page.evaluate(() => bulkConvertDest() === 'save'));
   await click('input[name="bulkConvertDest"][value="replace"]');
   await page.screenshot({ path: path.join(SHOTS, 'convert-modal-replace.png') });
@@ -165,23 +166,81 @@ function check(name, ok, detail = '') {
 
   /* 中止 */
   await pick(['1', '2', '3']);
-  await click('#convertSelBtn');
+  await openConvert();
   await page.evaluate(() => { document.getElementById('bulkConvertExecBtn').click(); document.getElementById('bulkConvertCancelBtn').click(); });
   await page.waitForFunction(() => !bulkConvertBusy && window.__toasts.length);
   check('中止できる', await page.evaluate(() => /中止/.test(window.__toasts[0][0]) && !window.__up.length));
   await click('#bulkConvertCancelBtn');
 
-  /* 幅ごとのバーとモーダル */
-  for (const w of [1500, 1280, 1024, 768, 390]) {
+  /* 下部バーの4つのまとめメニュー */
+  await pick([]);
+  check('未選択ではまとめボタンも押せない', await page.$$eval('.mab-gbtn', b => b.length === 4 && b.every(x => x.disabled)));
+  await pick(['1', '2']);
+  for (const w of [1920, 1500, 1280, 1024, 768, 390]) {
     await page.setViewportSize({ width: w, height: 850 });
     await page.waitForTimeout(200);
     const m = await page.evaluate(() => {
-      const b = [...document.querySelectorAll('.mab-actions .btn')].filter(e => getComputedStyle(e).display !== 'none').map(e => e.getBoundingClientRect());
-      return { out: b.some(r => r.left < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5), lines: new Set(b.map(r => Math.round(r.top))).size };
+      const box = e => e.getBoundingClientRect(), vis = e => e.getClientRects().length;
+      const g = [...document.querySelectorAll('.mab-gbtn')];
+      const bad = r => r.left < 0 || r.right > innerWidth + .5 || r.top < 0 || r.bottom > innerHeight + .5;
+      const ng = g.filter(e => bad(box(e))).length;
+      const hidden = [];
+      g.forEach(b => {
+        b.click();
+        const menu = b.parentElement.querySelector('.mab-menu');
+        if (bad(box(menu))) hidden.push('はみ出し:' + b.textContent.trim());
+        [...menu.querySelectorAll('.mab-mi')].filter(vis).forEach(x => {
+          const r = box(x); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          if (!x.contains(top) || x.scrollWidth > x.clientWidth + 1) hidden.push(x.id);
+        });
+        if (document.querySelectorAll('.mab-group.open').length !== 1) hidden.push('複数開いた');
+      });
+      wnCloseBarMenus();
+      return { ng, hidden, lines: new Set(g.map(e => Math.round(box(e).top))).size };
     });
-    check(`幅${w}: ボタンが画面からはみ出さない`, !m.out, `${m.lines}行`);
+    check(`幅${w}: まとめボタンは1段・メニューの全項目が見えて押せる`, !m.ng && m.lines === 1 && !m.hidden.length, JSON.stringify(m));
+    if (w === 1920 || w === 390) for (const [k, id] of [['tidy', 'moveSelBtn'], ['out', 'convertSelBtn']]) {
+      await click(`.mab-group:has(#${id}) .mab-gbtn`);
+      await page.screenshot({ path: path.join(SHOTS, `bar-${k}-${w}.png`) });
+      await click(`.mab-group:has(#${id}) .mab-gbtn`);
+    }
   }
-  await click('#convertSelBtn');
+  await click('.mab-group:has(#emailSelBtn) .mab-gbtn');
+  await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+  check('Escで閉じる', !(await page.$('.mab-group.open')));
+  await click('.mab-group:has(#emailSelBtn) .mab-gbtn');
+  await page.evaluate(() => document.getElementById('mergeSelCount').click());
+  check('外側を押すと閉じる', !(await page.$('.mab-group.open')));
+  await page.setViewportSize({ width: 1920, height: 950 });
+  await click('.mab-group:has(#bulkTagBtn) .mab-gbtn'); await click('#bulkTagBtn');
+  await page.waitForTimeout(200);
+  check('タグの小窓が開き、メニューは閉じる', await page.evaluate(() => {
+    const r = document.getElementById('bulkTagPickerPanel').getBoundingClientRect();
+    return r.width > 0 && r.top >= 0 && r.right <= innerWidth && !document.querySelector('.mab-group.open');
+  }));
+  await page.evaluate(() => document.getElementById('mergeSelCount').click());
+  const pin = await page.evaluate(() => {
+    document.querySelector('.mab-group:has(#pinSelBtn) .mab-gbtn').click(); document.getElementById('pinSelBtn').click();
+    const e = document.querySelector('[data-wn-act="pinsel-me"]'); const r = e.getBoundingClientRect(); wnCloseMenu();
+    return { x: Math.round(r.left), y: Math.round(r.top) };
+  });
+  check('ピン留めの小窓は押した位置の近くに出る', pin.x > 900 && pin.y > 300, JSON.stringify(pin));
+  /* 進み具合はメニューが閉じても「出力」ボタンに出る */
+  const prog = await page.evaluate(async () => {
+    const seen = new Set(), el = document.getElementById('mabOutLabel');
+    const mo = new MutationObserver(() => seen.add(el.textContent)); mo.observe(el, { childList: true });
+    await downloadSelectedFiles(); await Promise.resolve(); mo.disconnect();
+    return { seen: [...seen], end: el.textContent };
+  });
+  check('ダウンロードの進み具合が「出力」に出て、終わると戻る', prog.seen.includes('準備中 1/2') && prog.end === '出力', JSON.stringify(prog));
+  check('使える項目がないまとめボタンは出さない', await page.evaluate(() => {
+    const ids = ['compareSelBtn', 'alignSelBtn']; const g = document.getElementById(ids[0]).closest('.mab-group');
+    ids.forEach(i => document.getElementById(i).style.display = 'none'); updateMergeActionBar(); const off = g.style.display === 'none';
+    ids.forEach(i => document.getElementById(i).style.display = ''); updateMergeActionBar(); return off && g.style.display === '';
+  }));
+  await pick(['1', '2', '3']);
+  await page.setViewportSize({ width: 390, height: 850 });
+  await openConvert();
   await page.screenshot({ path: path.join(SHOTS, 'convert-modal-sp.png') });
 
   /* ファイル詳細: 変換先に TIF がある */

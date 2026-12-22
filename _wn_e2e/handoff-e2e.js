@@ -178,6 +178,7 @@ const lastPost = path => [...calls].reverse().find(c => c.p === path && c.m === 
     await page.waitForTimeout(150);
     check('自分のファイルだけなら「人に渡す」を押せる', !(await page.locator('#handoffSelBtn').isDisabled()));
 
+    await page.click('.mab-group:has(#handoffSelBtn) .mab-gbtn');   // 「送る」メニューの中
     await page.click('#handoffSelBtn');
     await page.waitForSelector('#wnHoModal:not(.hidden)');
     check('渡すモーダルにファイル名が出る', (await page.locator('#wnHoFiles').textContent()).includes('自分の図面.pdf'));

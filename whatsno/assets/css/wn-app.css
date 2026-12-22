@@ -2717,55 +2717,51 @@ body.select-mode .ig-post { cursor: pointer; user-select: none; }
 }
 .merge-action-bar.hidden { display: none; }
 
-/* PC: 左に「◯件選択中＋キャンセル」、右にアクション。
-   入りきらないときはアクション側だけを折り返す。
-   （全部を1行に押し込む justify-content:flex-end だと、はみ出しが画面左の
-     スクロールで追えない領域へ流れ、さらに件数表示が1文字幅まで潰れて
-     縦書きになる。折り返しは幅の予測が外れても壊れない受け皿） */
+/* 左に「◯件選択中＋キャンセル」、右に4つのまとめボタン（整理・送る・見比べる・出力）。
+   操作を増やすときはバーに並べず、合うメニューの中へ足す（並べると横に入りきらず段が崩れる） */
 .mab-head {
   display: flex; align-items: center; gap: 10px;
   flex: 0 0 auto; margin-right: auto;
 }
-.mab-actions {
-  display: flex; align-items: center; flex-wrap: wrap;
-  justify-content: flex-end; gap: 8px;
-  flex: 1 1 auto; min-width: 0;
+.mab-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.mab-group { position: relative; }
+.mab-gbtn { height: 42px; gap: 9px; white-space: nowrap; }
+.mab-gbtn .mab-chev { font-size: 10px; }
+.mab-gbtn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.mab-menu {
+  display: none;
+  position: absolute; right: 0; bottom: calc(100% + 10px); z-index: 300;
+  min-width: 230px; padding: 6px;
+  background: var(--white); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 8px 28px rgba(10,37,64,.18);
 }
+.mab-group.open .mab-menu { display: block; }
+.mab-mi {
+  display: flex; align-items: center; gap: 12px;
+  width: 100%; min-height: 42px; padding: 8px 12px;
+  border-radius: 6px; text-align: left; white-space: nowrap;
+  font-size: 14px; color: var(--primary);
+}
+.mab-mi i { width: 18px; text-align: center; }
+.mab-mi:disabled { opacity: .4; cursor: default; }
+.mab-mi:not(:disabled):hover { background: var(--bg); color: var(--accent); }
+.mab-mi:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .merge-action-bar .merge-sel-count {
   flex: 0 0 auto; white-space: nowrap;
   font-size: 13px; font-weight: 700; color: var(--primary);
 }
-.mab-t-sm, .mab-icon-sm { display: none; }
+.mab-icon-sm { display: none; }
 
 /* 一括タグ付けピッカー（アクションバーの上にポップ） */
 .mab-tag-panel {
-  position: absolute; bottom: calc(100% + 8px); left: 0;
+  position: absolute; bottom: calc(100% + 8px); right: 16px;
   background: var(--white); border: 1px solid var(--border); border-radius: 10px;
-  padding: 12px; min-width: 240px; z-index: 300;
+  padding: 12px; width: 300px; z-index: 300;
   box-shadow: 0 4px 16px rgba(0,0,0,.2);
 }
 
-/* PC標準〜タブレット(768〜1499px): サイドバーのぶん横が足りないので
-   ボタンのラベルを短い方に差し替えて1行に収める（1500px以上は従来どおり全文表示）。
-   境目は実測から: 全文表示は 1400px でも余裕27pxしか無く、フォントが変わるだけで
-   2行に落ちる。折り返しても壊れはしないが、短縮したほうが収まりがよい */
-@media (min-width: 768px) and (max-width: 1499px) {
-  .merge-action-bar { gap: 10px; padding-left: 12px; padding-right: 12px; }
-  .mab-actions { gap: 6px; }
-  .mab-actions .btn { padding: 8px 12px; }
-  .mab-actions .mab-t { display: none; }
-  .mab-actions .mab-t-sm { display: inline; }
-}
-
-/* さらに狭い帯(768〜1279px)はボタン同士を詰める。ここを詰めないと
-   短縮ラベルでも9個が1行に収まらない（実測 -30px 前後） */
-@media (min-width: 768px) and (max-width: 1279px) {
-  .mab-actions { gap: 5px; }
-  .mab-actions .btn { padding: 8px 9px; }
-}
-
 @media (max-width: 767px) {
-  /* スマホ: 上段=件数+キャンセル / 下段=アクション5等分グリッド の2段構成。
+  /* スマホ: 上段=件数+キャンセル / 下段=まとめボタン4等分 の2段構成。
      選択モード中はボトムナビを隠し、このバーが置き換わる（二重の下部バーを防ぐ） */
   body.select-mode .bottom-nav { display: none; }
   body.select-mode .page-body  { padding-bottom: 140px; }
@@ -2787,22 +2783,20 @@ body.select-mode .ig-post { cursor: pointer; user-select: none; }
   .merge-action-bar .merge-sel-count { font-size: 13px; }
   .mab-head .btn { padding: 5px 10px; font-size: 12px; }
 
-  .mab-actions {
-    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px;
+  .mab-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .mab-group { position: static; }   /* メニューはバー全体の幅で開く */
+  .mab-gbtn {
+    width: 100%; height: 54px; flex-direction: column; justify-content: center;
+    gap: 4px; padding: 0 2px; font-size: 11px; line-height: 1.2; overflow: hidden;
   }
-  .mab-actions .btn {
-    display: flex; flex-direction: column; justify-content: center;
-    gap: 4px; padding: 8px 2px;
-    font-size: 10px; line-height: 1.2; letter-spacing: 0;
-    min-width: 0; white-space: nowrap; overflow: hidden;
-  }
-  .mab-actions .btn i { font-size: 17px; }
-  .mab-actions .mab-t { display: none; }
-  .mab-actions .mab-t-sm { display: block; }
+  .mab-gbtn i { font-size: 17px; }
+  .mab-gbtn .mab-chev { display: none; }
+  .mab-menu { left: 10px; right: 10px; bottom: calc(100% + 6px); }
+  .mab-mi { min-height: 46px; }
   .mab-icon-sm { display: inline-block; }
 
   /* タグピッカーは画面幅いっぱいに */
-  .mab-tag-panel { left: 10px; right: 10px; min-width: 0; }
+  .mab-tag-panel { left: 10px; right: 10px; width: auto; }
 }
 
 /* ページトップへ戻る（無限スクロール導入で一覧が長くなるため） */

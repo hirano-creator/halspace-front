@@ -5424,6 +5424,56 @@ function initMergeSelect() {
   document.getElementById('printSelBtn')?.addEventListener('click', printSelectedFiles);
   document.getElementById('downloadSelBtn')?.addEventListener('click', downloadSelectedFiles);
   initBulkConvert();
+  initBarGroups();
+}
+
+/* ── 下部バーの4つのまとめメニュー（整理・送る・見比べる・出力） ── */
+function wnCloseBarMenus() {
+  document.querySelectorAll('.mab-group.open').forEach(g => {
+    g.classList.remove('open');
+    g.querySelector('.mab-gbtn').setAttribute('aria-expanded', 'false');
+  });
+}
+
+function initBarGroups() {
+  document.querySelectorAll('.mab-group').forEach(g => {
+    const btn = g.querySelector('.mab-gbtn');
+    btn.addEventListener('click', () => {
+      const open = !g.classList.contains('open');
+      wnCloseBarMenus();
+      g.classList.toggle('open', open);
+      btn.setAttribute('aria-expanded', String(open));
+    });
+    /* 項目自体の処理（各ボタンの click）が終わってから閉じる。
+       ピン留めの小窓は押したボタンの位置を基準に出るので、先に閉じると位置がずれる */
+    g.querySelector('.mab-menu').addEventListener('click', e => {
+      if (e.target.closest('.mab-mi')) wnCloseBarMenus();
+    });
+  });
+  document.addEventListener('click', e => { if (!e.target.closest('.mab-group')) wnCloseBarMenus(); });
+  document.addEventListener('keydown', e => {
+    const g = e.key === 'Escape' && document.querySelector('.mab-group.open');
+    if (!g) return;
+    wnCloseBarMenus();
+    g.querySelector('.mab-gbtn').focus();
+  });
+}
+
+/* まとめボタンの有効・無効。契約や保存モードで中身が全部隠れているものはボタンごと出さない */
+function wnUpdateBarGroups() {
+  document.querySelectorAll('.mab-group').forEach(g => {
+    const shown = [...g.querySelectorAll('.mab-mi')].some(b => b.style.display !== 'none');
+    g.style.display = shown ? '' : 'none';
+    g.querySelector('.mab-gbtn').disabled = selectedIds.length === 0;
+  });
+  if (!selectedIds.length) wnCloseBarMenus();
+}
+
+/* 印刷・ダウンロードの進み具合。メニューは閉じているので「出力」ボタンにも出す */
+function wnSetOutLabel(lbl, text, done = false) {
+  if (lbl) lbl.textContent = text;
+  const out = document.getElementById('mabOutLabel');
+  if (out) out.textContent = done ? '出力' : text;
 }
 
 /* ────────────────────────────────
@@ -5527,7 +5577,7 @@ async function printSelectedFiles() {
     // 直列処理（メモリ消費とAPI保護のため並列にしない）
     for (let i = 0; i < targets.length; i++) {
       const f = targets[i];
-      if (lbl) lbl.textContent = `準備中 ${i + 1}/${targets.length}`;
+      wnSetOutLabel(lbl, `準備中 ${i + 1}/${targets.length}`);
       const buf = await wnFetchFileBuffer(f.id);
       if (!buf) { skipped.push(f.file_name); continue; }
       try {
@@ -5574,7 +5624,7 @@ async function printSelectedFiles() {
     wnShowToast(err.message || '印刷の準備に失敗しました', 'danger');
   } finally {
     printBusy = false;
-    if (lbl) lbl.textContent = '印刷';
+    wnSetOutLabel(lbl, '印刷', true);
     updateMergeActionBar();
   }
 }
@@ -5653,13 +5703,13 @@ async function downloadSelectedFiles() {
     // 直列処理（メモリ消費とAPI保護のため並列にしない）
     for (let i = 0; i < sel.length; i++) {
       const f = sel[i];
-      if (lbl) lbl.textContent = `準備中 ${i + 1}/${sel.length}`;
+      wnSetOutLabel(lbl, `準備中 ${i + 1}/${sel.length}`);
       const buf = await wnFetchFileBuffer(f.id);
       if (!buf) { failed.push(f.file_name); continue; }
       zip.file(wnUniqueZipEntry(f.file_name, used), buf, { binary: true });
     }
     if (failed.length === sel.length) throw new Error('ファイルを取得できませんでした。通信環境を確認して再試行してください');
-    if (lbl) lbl.textContent = 'ZIP作成中';
+    wnSetOutLabel(lbl, 'ZIP作成中');
     // 画像・PDF・CAD はほぼ縮まないので圧縮しない（速さ優先）
     const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
     wnSaveBlob(blob, wnZipName());
@@ -5673,7 +5723,7 @@ async function downloadSelectedFiles() {
     wnShowToast(err.message || 'ダウンロードに失敗しました', 'danger');
   } finally {
     downloadBusy = false;
-    if (lbl) lbl.textContent = 'ダウンロード';
+    wnSetOutLabel(lbl, 'ダウンロード', true);
     updateMergeActionBar();
   }
 }
@@ -6036,6 +6086,7 @@ function updateMergeActionBar() {
   }
 
   wnUpdateFolderSelButtons();
+  wnUpdateBarGroups();
 
   // 選んだ時点で共有リンクを用意しておく（実行時の待ちを消す）
   scheduleSharePrefetch();

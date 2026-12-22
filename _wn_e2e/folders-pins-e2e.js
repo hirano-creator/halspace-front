@@ -142,6 +142,7 @@ async function cleanup() {
   await p.click('#selectModeBtn');
   await p.locator('.wn-card').first().click();
   ok(await p.locator('#moveSelBtn:not([disabled])').count() === 1, '選択すると「フォルダーへ移動」が押せる');
+  await p.click('.mab-group:has(#moveSelBtn) .mab-gbtn');   // 「整理」メニューの中
   await p.click('#moveSelBtn');
   await p.waitForSelector('#wnMoveModal:not(.hidden) .wn-move-row', { timeout: 10000 });
   ok(await p.locator(`#wnMoveModal .wn-move-row:has-text("E2Eフォルダー_${stamp}")`).count() === 1, '移動先の一覧にフォルダーが出る');
