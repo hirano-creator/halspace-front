@@ -1,4 +1,4 @@
-/* パスワード付き PowerPoint のプレビュー（ファイル詳細）のE2E検証（バックエンドなし・APIモック）
+/* パスワード付き Office ファイル（PowerPoint / Excel / Word）のプレビュー（ファイル詳細）のE2E検証（バックエンドなし・APIモック）
 
    確認すること:
    - サーバーが 423 を返したら、再試行を繰り返さずパスワード入力欄を出す
@@ -6,10 +6,11 @@
    - 開いたあとの印刷は、もう一度聞かずに同じパスワードで取りに行く
    - パスワードがブラウザの保存領域に残らない・再読み込みするとまた聞く
    - 普通の PowerPoint は今までどおり（GET 1回・入力欄は出ない）
+   - Excel / Word も同じ入力欄で開き、中身が描画され、印刷もできる
    - スマホ幅でも入力欄がはみ出さず 16px 以上
 
-   実行: node _wn_e2e/ppt-password-e2e.js（サーバーはこのスクリプトが立てる）
-   SHOT=1 を付けると shots/ppt-lock-*.png を残す */
+   実行: node _wn_e2e/office-password-e2e.js（サーバーはこのスクリプトが立てる）
+   SHOT=1 を付けると shots/file-lock-*.png を残す */
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || '../_aa_e2e/node_modules/playwright-core');
 const http = require('http');
 const fs   = require('fs');
@@ -85,23 +86,23 @@ async function open(browser, base, { locked = true, mode = '', viewport = { widt
   await page.goto(`${base}/whatsno/app/file-detail.html?id=1`, { waitUntil: 'domcontentloaded' });
   return { ctx, page, calls };
 }
-const submit = async (page, pw) => { await page.fill('#pptLockInput', pw); await page.click('#pptLockForm button[type=submit]'); };
+const submit = async (page, pw) => { await page.fill('#fileLockInput', pw); await page.click('#fileLockForm button[type=submit]'); };
 const shown  = page => page.waitForFunction(() => document.getElementById('pdfContainer').style.display === 'flex'
   && document.getElementById('pdfPageLabel')?.textContent === '1 / 2', null, { timeout: 15000 });
-const shot   = (page, name) => process.env.SHOT ? page.screenshot({ path: path.join(SHOTS, `ppt-lock-${name}.png`) }) : null;
+const shot   = (page, name) => process.env.SHOT ? page.screenshot({ path: path.join(SHOTS, `file-lock-${name}.png`) }) : null;
 
 async function mainFlow(browser, base) {
   const { ctx, page, calls } = await open(browser, base);
-  await page.waitForSelector('#pptLockInput', { timeout: 15000 });
+  await page.waitForSelector('#fileLockInput', { timeout: 15000 });
   await page.waitForTimeout(2500);   /* 以前の自動再試行（2秒後）が走らないこと */
   check('パスワード入力欄が出て、再試行を繰り返さない', calls.get === 1, `GET ${calls.get}回`);
   await shot(page, 'pc');
-  await page.click('#pptLockEye');
-  check('目のボタンで文字が見える', await page.getAttribute('#pptLockInput', 'type') === 'text');
+  await page.click('#fileLockEye');
+  check('目のボタンで文字が見える', await page.getAttribute('#fileLockInput', 'type') === 'text');
 
   await submit(page, 'ちがう');
-  await page.waitForFunction(() => document.querySelector('.ppt-lock-error')?.textContent);
-  check('違うパスワードはその場で知らせる', (await page.textContent('.ppt-lock-error')) === 'パスワードが違います');
+  await page.waitForFunction(() => document.querySelector('.file-lock-error')?.textContent);
+  check('違うパスワードはその場で知らせる', (await page.textContent('.file-lock-error')) === 'パスワードが違います');
   await shot(page, 'wrong');
 
   await submit(page, PW);
@@ -116,7 +117,7 @@ async function mainFlow(browser, base) {
   check('パスワードが保存領域に残らない', !stored.includes('ひみつ'));
 
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('#pptLockInput', { timeout: 15000 });
+  await page.waitForSelector('#fileLockInput', { timeout: 15000 });
   check('再読み込みするとまた聞く', true);
   check('画面のエラーなし', calls.errors.length === 0, calls.errors.join(' / '));
   await ctx.close();
@@ -124,46 +125,98 @@ async function mainFlow(browser, base) {
 async function plainFlow(browser, base) {
   const { ctx, page, calls } = await open(browser, base, { locked: false });
   await shown(page);
-  check('普通のPowerPointは今までどおり開く', calls.get === 1 && calls.post.length === 0 && !await page.$('#pptLockForm'));
+  check('普通のPowerPointは今までどおり開く', calls.get === 1 && calls.post.length === 0 && !await page.$('#fileLockForm'));
   await ctx.close();
 }
 async function limitFlow(browser, base) {
   const { ctx, page } = await open(browser, base, { mode: '429' });
-  await page.waitForSelector('#pptLockInput', { timeout: 15000 });
+  await page.waitForSelector('#fileLockInput', { timeout: 15000 });
   await submit(page, 'x');
-  await page.waitForFunction(() => /1分ほど待って/.test(document.querySelector('.ppt-lock-error')?.textContent || ''));
+  await page.waitForFunction(() => /1分ほど待って/.test(document.querySelector('.file-lock-error')?.textContent || ''));
   check('入力しすぎは待つよう案内する', true);
   await ctx.close();
 }
 async function unsupportedFlow(browser, base) {
   const { ctx, page } = await open(browser, base, { mode: 'unsupported' });
-  await page.waitForSelector('#pptLockInput', { timeout: 15000 });
+  await page.waitForSelector('#fileLockInput', { timeout: 15000 });
   await submit(page, 'x');
-  await page.waitForFunction(() => /画面で開けません/.test(document.querySelector('.ppt-lock-desc')?.textContent || ''));
-  check('非対応の保護方式はダウンロードを案内する', !await page.$('#pptLockInput') && !!await page.$('#pptLockDownload'));
+  await page.waitForFunction(() => /画面で開けません/.test(document.querySelector('.file-lock-desc')?.textContent || ''));
+  check('非対応の保護方式はダウンロードを案内する', !await page.$('#fileLockInput') && !!await page.$('#fileLockDownload'));
   await ctx.close();
 }
 async function mobileFlow(browser, base) {
   const { ctx, page } = await open(browser, base, { viewport: { width: 375, height: 740 } });
-  await page.waitForSelector('#pptLockInput', { timeout: 15000 });
+  await page.waitForSelector('#fileLockInput', { timeout: 15000 });
   const m = await page.evaluate(() => {
     const area = document.getElementById('previewArea').getBoundingClientRect();
-    const f = document.getElementById('pptLockForm').getBoundingClientRect();
+    const f = document.getElementById('fileLockForm').getBoundingClientRect();
     return { inside: f.left >= area.left && f.right <= area.right && f.top >= area.top && f.bottom <= area.bottom,
-      font: parseFloat(getComputedStyle(document.getElementById('pptLockInput')).fontSize),
+      font: parseFloat(getComputedStyle(document.getElementById('fileLockInput')).fontSize),
       over: document.documentElement.scrollWidth > innerWidth };
   });
   check('スマホ幅で入力欄が収まり16px以上', m.inside && m.font >= 16 && !m.over, JSON.stringify(m));
-  await page.locator('#pptLockForm').scrollIntoViewIfNeeded();
+  await page.locator('#fileLockForm').scrollIntoViewIfNeeded();
   await shot(page, 'sp');
   await ctx.close();
 }
+
+/* Excel / Word: 本物の暗号化ファイルを配り、decrypt は解除済みファイルを返す */
+const FX = path.join(__dirname, 'fixtures', 'office-password');
+const officeFlow = (ext, title, text) => async function (browser, base) {
+  const locked = path.join(FX, `locked.${ext}`), plain = path.join(FX, `plain.${ext}`);
+  if (!fs.existsSync(locked)) { console.log(`SKIP: ${ext}（fixtures なし）`); return; }
+  for (const isLocked of [true, false]) {
+    const { ctx, page, calls } = await open(browser, base);
+    const body = fs.readFileSync(isLocked ? locked : plain);
+    let decrypts = 0;
+    await page.route('**/api/wn/files/1', async r => r.fulfill({ headers: cors, json: { data: {
+      id: 1, file_name: `係数再検討.${ext}`, file_size: 1000, version: 1, tags: [], uploader: { id: 1, name: '平野' },
+      mime_type: 'application/octet-stream', created_at: '2026-12-22T00:00:00Z', updated_at: '2026-12-22T00:00:00Z',
+      can_edit: true, visibility: 'company' } } }));
+    await page.route('**/api/wn/files/1/view*', r => r.fulfill({ headers: cors, json: { url: `${base}/__file` } }));
+    await page.route('**/__file', r => r.fulfill({ body, contentType: 'application/octet-stream' }));
+    await page.route('**/api/wn/files/1/decrypt', r => {
+      if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
+      decrypts++;
+      return JSON.parse(r.request().postData()).password === PW
+        ? r.fulfill({ headers: cors, contentType: 'application/octet-stream', body: fs.readFileSync(plain) })
+        : r.fulfill({ status: 422, headers: cors, json: { code: 'password_incorrect', error: 'パスワードが違います' } });
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const rendered = () => page.waitForFunction(t => {
+      const c = document.getElementById('officeContainer');
+      return c.style.display === 'block' && c.textContent.includes(t);
+    }, text, { timeout: 15000 });
+    if (!isLocked) {
+      await rendered();
+      check(`普通の${title}(.${ext})は今までどおり開く`, decrypts === 0 && !await page.$('#fileLockForm'));
+      await ctx.close();
+      continue;
+    }
+    await page.waitForSelector('#fileLockInput', { timeout: 15000 });
+    const head = await page.textContent('.file-lock-title');
+    await submit(page, 'ちがう');
+    await page.waitForFunction(() => document.querySelector('.file-lock-error')?.textContent === 'パスワードが違います');
+    await submit(page, PW);
+    await rendered();
+    check(`パスワード付き${title}(.${ext})が開いて中身が見える`, head === `パスワード付きの${title}です`, head);
+    await shot(page, ext);
+    const html = await page.evaluate(async e => {
+      let out = ''; window.printHtmlDoc = x => { out = x; }; await printOfficeFile(e); return out;
+    }, ext);
+    check(`${title}(.${ext})の印刷も解除した中身で動く`, html.includes(text) && decrypts === 3, `decrypt ${decrypts}回`);
+    check(`${title}(.${ext}) 画面のエラーなし`, calls.errors.length === 0, calls.errors.join(' / '));
+    await ctx.close();
+  }
+};
 
 (async () => {
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
-  const flows = [mainFlow, plainFlow, limitFlow, unsupportedFlow, mobileFlow];
+  const flows = [mainFlow, plainFlow, limitFlow, unsupportedFlow, mobileFlow,
+    officeFlow('xlsx', 'Excel', 'パスワード確認 Excel'), officeFlow('docx', 'Word', 'パスワード確認 Word'),
+    officeFlow('xls', 'Excel', process.env.XLS_TEXT || '')];
   const done  = await Promise.allSettled(flows.map(f => f(browser, base)));
   done.forEach((d, i) => { if (d.status === 'rejected') check(flows[i].name, false, d.reason.message.split('\n')[0]); });
   await browser.close();

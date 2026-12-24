@@ -34,7 +34,7 @@ node excel-print-unit.js     # ファイル詳細の「印刷」でExcelを印�
 node convert-sel-e2e.js      # 一覧の「形式を変換」（JPG/PNG/TIF/PDF/WebP・保存とZIP・同名回避・中止。OUT_DIR=…で変換結果を書き出し、別ソフトで開いて確かめられる）
 node model3d-dims-e2e.js   # 3Dモデル(STL/STEP)の寸法（2点を押して寸法・角への吸い付き・直線/X/Y/Z・メモ・保存・図面PDFを横に並べる・スマホ。サーバーはスクリプトが立てる。SHOT=1でshots/model3d-dims-*.png）
 node pdf-page-reorder-e2e.js  # PDF全ページ一覧の長押しドラッグ並べ替え（マウス/タッチ・4ページ大表示/7ページ一覧・元に戻す・この順で保存。SHOT=1でshots/reorder-*.png）
-node ppt-password-e2e.js     # パスワード付きPowerPointのプレビュー（入力欄・誤り・表示・印刷・保存領域に残さない・スマホ。サーバーはスクリプトが立てる。SHOT=1でshots/ppt-lock-*.png）
+node office-password-e2e.js  # パスワード付きOffice（PowerPoint/Excel/Word）のプレビュー（入力欄・誤り・表示・印刷・保存領域に残さない・スマホ。サーバーはスクリプトが立てる。SHOT=1でshots/file-lock-*.png）
 ```
 
 ## 重要な教訓（レスポンシブ 2026-08-27）

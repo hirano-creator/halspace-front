@@ -22,7 +22,7 @@ let pdfGridOrder = null;        // 表示順（元のページ番号の配列）
 let pdfGridDragEndAt = 0;       // 直後の click を無視するための時刻
 
 let _activePdfRenderTask = null;  // 現在実行中のPDFレンダリングタスク（タイムアウト制御用）
-let _pptPassword         = null;  // パスワード付きPowerPointを開いたときの { id, value }（メモリ上だけ）
+let _filePassword         = null;  // パスワード付きOfficeファイルを開いたときの { id, value }（メモリ上だけ）
 let _pdfLoadGeneration   = 0;     // loadPdfPreview の呼び出し世代番号（古い呼び出しを無効化）
 
 /* ── ズーム状態 ── */
@@ -650,8 +650,10 @@ async function showOfficePreview() {
   };
 
   /* 本番環境 + Excel: Microsoft Office Online Viewer を iframe で埋め込み
-     Word (.docx/.docm) は mammoth.js レンダリングを使う（Ctrl+ホイールズームのため） */
-  const officeUrl = ['xlsx','xls','xlsm'].includes(ext) ? await wnOfficeViewerUrl(fileId) : null;
+     Word (.docx/.docm) は mammoth.js レンダリングを使う（Ctrl+ホイールズームのため）
+     パスワード付きは API が URL を発行しない（null）ので、下のブラウザ内描画に進む */
+  const useOnline = ['xlsx','xls','xlsm'].includes(ext) && !_filePassword;
+  const officeUrl = useOnline ? await wnOfficeViewerUrl(fileId) : null;
   if (officeUrl) {
     hint.textContent = 'Office Online 読み込み中…';
     placeholder.style.display = '';
@@ -676,10 +678,9 @@ async function showOfficePreview() {
   hint.textContent = 'Officeファイル読み込み中…';
 
   try {
-    const buffer = await wnFetchFileBuffer(fileId, {
+    const buffer = await wnFetchOfficeBuffer(fileId, ext, {
       onProgress: pct => { hint.textContent = `読み込み中… ${pct}%`; },
     });
-    if (!buffer) throw new Error('ファイル取得失敗');
 
     if (['xlsx','xls','xlsm'].includes(ext)) {
       if (typeof XLSX === 'undefined') throw new Error('SheetJS未読み込み');
@@ -697,6 +698,7 @@ async function showOfficePreview() {
     placeholder.style.display = 'none';
     container.style.display = 'block';
   } catch (e) {
+    if (e.fileLock) { showFilePasswordForm(e); return; }
     console.error('Office preview error:', e);
     showFallback('プレビューを読み込めませんでした', (e.message || 'エラーが発生しました') + ' — ダウンロードしてご確認ください。');
   }
@@ -762,69 +764,107 @@ function escapeHtml(s) {
 /* PowerPoint: サーバー側で変換した PDF を ArrayBuffer で取得
    （表示は loadPdfPreview の PDF.js ビューアに合流） */
 async function wnFetchPptxPdfBuffer(id) {
-  const pw  = _pptPassword?.id === id ? _pptPassword.value : null;
-  const res = pw === null
-    ? await wnFetch(`/wn/files/${id}/preview-pdf`)
-    : await wnFetch(`/wn/files/${id}/preview-pdf`, { method: 'POST', body: JSON.stringify({ password: pw }) });
+  if (_filePassword?.id === id) return wnFetchUnlocked(id, 'preview-pdf');
+  const res = await wnFetch(`/wn/files/${id}/preview-pdf`);
   if (!res) throw new Error('認証エラー');
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    const e = new Error(err.error || `スライド変換に失敗しました (HTTP ${res.status})`);
-    if (pw !== null && res.status === 429) {
-      e.message = '入力の回数が多すぎます。1分ほど待ってからもう一度お試しください';
-      e.pptLock = 'too_many';
-    } else if (String(err.code || '').startsWith('password_')) {
-      e.pptLock = err.code;
-    }
-    if (e.pptLock) _pptPassword = null;
-    throw e;
-  }
+  if (!res.ok) throw await wnFileLockError(res, 'スライド変換に失敗しました');
   return await res.arrayBuffer();
 }
 
-/* パスワード付き PowerPoint の入力欄。パスワードはこの画面を開いている間だけ覚える
+/* Excel / Word の中身。パスワード付きなら、入力済みのパスワードでサーバーが解除したものを受け取る */
+async function wnFetchOfficeBuffer(id, ext, opts) {
+  if (_filePassword?.id === id) return wnFetchUnlocked(id, 'decrypt');
+  const buffer = await wnFetchFileBuffer(id, opts);
+  if (!buffer) throw new Error('ファイルを取得できませんでした');
+  if (wnIsLockedOffice(buffer, ext)) throw wnPasswordRequired();
+  return buffer;
+}
+
+/* 新しい形式は本来 ZIP。中身が OLE 形式なら暗号化されている。
+   旧 .xls はもともと OLE なので、SheetJS に読ませて判断する
+   （エラー文は暗号化方式で違う: "password-protected" / "Encryption Flags/AlgID mismatch" など） */
+function wnIsLockedOffice(buffer, ext) {
+  const ole = [0xD0, 0xCF, 0x11, 0xE0].every((b, i) => new Uint8Array(buffer, 0, Math.min(4, buffer.byteLength))[i] === b);
+  if (!ole) return false;
+  if (ext !== 'xls') return true;
+  try { XLSX.read(new Uint8Array(buffer), { type: 'array', bookSheets: true }); return false; }
+  catch (e) { return /password|encrypt/i.test(e.message); }
+}
+
+function wnPasswordRequired() {
+  const e = new Error('このファイルはパスワードで保護されています');
+  e.fileLock = 'password_required';
+  return e;
+}
+
+async function wnFetchUnlocked(id, action) {
+  const res = await wnFetch(`/wn/files/${id}/${action}`, {
+    method: 'POST', body: JSON.stringify({ password: _filePassword.value }),
+  });
+  if (!res) throw new Error('認証エラー');
+  if (res.ok) return await res.arrayBuffer();
+  const e = await wnFileLockError(res, 'ファイルを開けませんでした');
+  if (res.status === 429) {
+    e.message  = '入力の回数が多すぎます。1分ほど待ってからもう一度お試しください';
+    e.fileLock = 'too_many';
+  }
+  if (e.fileLock) _filePassword = null;
+  throw e;
+}
+
+async function wnFileLockError(res, fallback) {
+  const err = await res.json().catch(() => ({}));
+  const e = new Error(err.error || `${fallback} (HTTP ${res.status})`);
+  if (String(err.code || '').startsWith('password_')) e.fileLock = err.code;
+  return e;
+}
+
+/* パスワード付き Office ファイル（PowerPoint / Excel / Word）の入力欄。パスワードはこの画面を開いている間だけ覚える
    （印刷でも使う）。sessionStorage などには保存しない。 */
-function showPptPasswordForm(err) {
+function showFilePasswordForm(err) {
   const placeholder = document.getElementById('previewPlaceholder');
-  const unsupported = err.pptLock === 'password_unsupported';
-  const firstTime   = err.pptLock === 'password_required';
+  const unsupported = err.fileLock === 'password_unsupported';
+  const firstTime   = err.fileLock === 'password_required';
+  const ext         = fileData.file_name.split('.').pop().toLowerCase();
+  const app         = ext.startsWith('ppt') ? 'PowerPoint' : ext.startsWith('xls') ? 'Excel' : 'Word';
   placeholder.style.display = '';
   placeholder.innerHTML = `
-    <form class="ppt-lock" id="pptLockForm">
+    <form class="file-lock" id="fileLockForm">
       <i class="fa-solid fa-lock"></i>
-      <p class="ppt-lock-title">パスワード付きのPowerPointです</p>
-      <p class="ppt-lock-desc">${unsupported
-        ? 'この保護方式は画面で開けません。ダウンロードして PowerPoint で開いてください。'
+      <p class="file-lock-title">パスワード付きの${app}です</p>
+      <p class="file-lock-desc">${unsupported
+        ? `この保護方式は画面で開けません。ダウンロードして ${app} で開いてください。`
         : 'ファイルに設定されたパスワードを入力すると、ここで開けます。'}</p>
       ${unsupported ? '' : `
-      <div class="ppt-lock-row">
-        <input type="password" id="pptLockInput" aria-label="ファイルのパスワード" placeholder="パスワード"
+      <div class="file-lock-row">
+        <input type="password" id="fileLockInput" aria-label="ファイルのパスワード" placeholder="パスワード"
                autocomplete="off" maxlength="255" required>
-        <button type="button" id="pptLockEye" aria-label="パスワードを表示"><i class="fa-solid fa-eye"></i></button>
+        <button type="button" id="fileLockEye" aria-label="パスワードを表示"><i class="fa-solid fa-eye"></i></button>
       </div>
-      <p class="ppt-lock-error" role="alert">${firstTime ? '' : h(err.message)}</p>
+      <p class="file-lock-error" role="alert">${firstTime ? '' : h(err.message)}</p>
       <button type="submit" class="btn btn-accent btn-sm">開く</button>`}
-      <button type="button" id="pptLockDownload" class="btn btn-ghost btn-sm">
+      <button type="button" id="fileLockDownload" class="btn btn-ghost btn-sm">
         <i class="fa-solid fa-download"></i> ダウンロードして確認
       </button>
     </form>`;
-  document.getElementById('pptLockDownload').addEventListener('click', () => wnDownload(fileId));
+  document.getElementById('fileLockDownload').addEventListener('click', () => wnDownload(fileId));
   if (unsupported) return;
 
-  const input = document.getElementById('pptLockInput');
-  document.getElementById('pptLockEye').addEventListener('click', e => {
+  const input = document.getElementById('fileLockInput');
+  document.getElementById('fileLockEye').addEventListener('click', e => {
     const show = input.type === 'password';
     input.type = show ? 'text' : 'password';
     e.currentTarget.setAttribute('aria-label', show ? 'パスワードを隠す' : 'パスワードを表示');
     e.currentTarget.querySelector('i').className = `fa-solid ${show ? 'fa-eye-slash' : 'fa-eye'}`;
   });
-  document.getElementById('pptLockForm').addEventListener('submit', e => {
+  document.getElementById('fileLockForm').addEventListener('submit', e => {
     e.preventDefault();
-    _pptPassword = { id: fileId, value: input.value };
+    _filePassword = { id: fileId, value: input.value };
     placeholder.innerHTML = `
-      <i class="fa-regular fa-file-powerpoint"></i>
-      <p id="previewHint">スライドを変換中…</p>`;
-    loadPdfPreview(1);
+      <i class="fa-regular fa-file-${app.toLowerCase()}"></i>
+      <p id="previewHint">ファイルを開いています…</p>`;
+    if (app === 'PowerPoint') loadPdfPreview(1);
+    else showOfficePreview();
   });
   if (!firstTime) input.focus();
 }
@@ -1629,8 +1669,7 @@ async function printOfficeFile(ext) {
       return;
     }
     if (ext === 'doc') throw new Error('旧形式の .doc は印刷に対応していません');
-    const buffer = await wnFetchFileBuffer(fileId);
-    if (!buffer) throw new Error('ファイルを取得できませんでした');
+    const buffer = await wnFetchOfficeBuffer(fileId, ext);
     if (['xlsx','xls','xlsm'].includes(ext)) {
       if (typeof XLSX === 'undefined') throw new Error('SheetJS未読み込み');
       printHtmlDoc(buildExcelPrintHtml(buffer));
@@ -1643,7 +1682,7 @@ img{max-width:100%;}table{border-collapse:collapse;}td,th{border:1px solid #000;
 </head><body>${result.value}</body></html>`);
     }
   } catch (e) {
-    if (e.pptLock) {
+    if (e.fileLock) {
       wnShowToast('パスワード付きのファイルです。画面でパスワードを入力して開いてから印刷してください', 'danger');
       return;
     }
@@ -2501,7 +2540,7 @@ async function loadPdfPreview(attempt) {
       buffer = await cachedBlob.arrayBuffer();
     } else if (isPpt) {
       /* PowerPoint はサーバー側で PDF 変換したものを取得（初回は変換に時間がかかる） */
-      hintEl().textContent = _pptPassword
+      hintEl().textContent = _filePassword
         ? 'スライドをPDFに変換中…（1分ほどかかることがあります）'
         : 'スライドをPDFに変換中…（初回は1分ほどかかることがあります）';
       buffer = await wnFetchPptxPdfBuffer(fileId);
@@ -2610,7 +2649,7 @@ async function loadPdfPreview(attempt) {
     /* 新しいロードに追い越された場合はエラー処理をしない */
     if (gen !== _pdfLoadGeneration) return;
 
-    if (e.pptLock) { showPptPasswordForm(e); return; }
+    if (e.fileLock) { showFilePasswordForm(e); return; }
 
     console.error(`PDF preview error (attempt ${attempt}):`, e);
 
