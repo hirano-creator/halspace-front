@@ -2518,7 +2518,7 @@ body.chat-page .top-bar { position: static; flex-shrink: 0; }
 .cr-room:hover { background: var(--surface); }
 .cr-room.on { background: rgba(9,132,227,.07); border-left-color: var(--blue); }
 .cr-room-b { flex: 1; min-width: 0; }
-/* 行の右端の「案件を開く」。マウスでは乗せた行と開いている行だけ、タッチでは矢印を常に出す */
+/* 行の右端の「プロジェクト」ボタン。マウスでは乗せた行と開いている行だけ、タッチでは矢印を常に出す */
 .cr-room-open {
   flex-shrink: 0; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 8px;
   color: var(--blue); background: var(--white); border: 1.5px solid rgba(9,132,227,.35);
@@ -3021,10 +3021,11 @@ body.cr-resizing { cursor: col-resize; user-select: none; }
 @media (max-width: 768px) {
   .news-bell { width: 34px; height: 34px; font-size: 14px; }
   .news-pop { position: fixed; top: 56px; left: 12px; right: 12px; width: auto; max-width: none; }
-/* スマホの幅では「案件を開く」と物件名を優先し、会話の見出しのアイコンと参加者の顔を省く */
+/* スマホの幅では「プロジェクト」ボタンと物件名を優先し、会話の見出しのアイコンと参加者の顔を省く */
 @media (max-width: 600px) {
   .cr-conv-h { padding: 9px 10px; gap: 8px; }
   .cr-conv-h #convAvatar, .cr-conv-h .cr-faces { display: none; }
+  .cr-open-x { display: none; }
 }
 
 /* 案件詳細: チャットから来たときの「チャットに戻る」 */
