@@ -4369,6 +4369,13 @@ function initRelations() {
   document.getElementById('addRelationBtn').addEventListener('click', () => {
     openRelationModal();
   });
+  /* 一覧の「ファイルを関連付ける」から来たとき（?relate=1）は、そのまま選ぶ画面を開く */
+  const relateParams = new URLSearchParams(location.search);
+  if (relateParams.has('relate')) {
+    relateParams.delete('relate');   /* 再読み込みでまた開かないように消しておく */
+    history.replaceState(history.state, '', `${location.pathname}?${relateParams}`);
+    openRelationModal();
+  }
   document.getElementById('relationModalClose').addEventListener('click', () => {
     document.getElementById('relationModal').classList.add('hidden');
   });

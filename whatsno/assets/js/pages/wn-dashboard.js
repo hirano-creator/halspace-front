@@ -2012,6 +2012,8 @@ function renderFiles(reset = true, newItems = null) {
   loadFilePageCounts(itemsToRender, { reset });
   // リスト表示時のみコメントを非同期で差し込む
   if (layoutView === 'list') loadRowComments(itemsToRender);
+  // リスト表示時のみ関連資料を差し込む（wn-list-related.js）
+  if (layoutView === 'list') wnLoadRowRelated(itemsToRender, { reset });
 
   // クリック等のイベントは新規追加分（reset時は全件）だけに束ねる。
   // 既存要素に張り直すと同一要素へのリスナー重複を招くため。
@@ -3170,6 +3172,7 @@ function fileRowHtmlClassic(f) {
         ${pageCountBadgeHtml(f)}
       </div>
     </div>
+    <div class="file-row-related" id="row-related-${f.id}"></div>
     <div class="file-row-comments" id="row-comments-${f.id}">
       <div class="file-row-comments-loading"><i class="fa-solid fa-spinner fa-spin" style="font-size:11px;"></i></div>
     </div>
@@ -3277,6 +3280,8 @@ function fileRowHtmlIG(f) {
     </div>
 
     ${chipsHtml}
+
+    <div class="file-row-related" id="row-related-${f.id}"></div>
 
     <div class="file-row-comments" id="row-comments-${f.id}">
       <div class="file-row-comments-loading"><i class="fa-solid fa-spinner fa-spin" style="font-size:11px;"></i></div>
@@ -3647,7 +3652,7 @@ function applyLayoutView(view, { loadComments = false } = {}) {
   if (listArea) listArea.style.display = isList ? 'block' : 'none';
   wnPlaceTopZone();
 
-  if (isList && loadComments) loadRowComments();
+  if (isList && loadComments) { loadRowComments(); wnLoadRowRelated(allFiles, { reset: true }); }
 }
 
 function initViewToggle() {

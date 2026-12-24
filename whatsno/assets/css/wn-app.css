@@ -1109,6 +1109,7 @@ input, select, textarea { font-family: inherit; font-size: inherit; }
 }
 .row-comment-input {
   flex: 1;
+  min-width: 0;   /* 狭い欄で右に切れないように */
   border: 1.5px solid var(--border);
   border-radius: 20px;
   padding: 4px 10px;
@@ -3452,3 +3453,88 @@ body.wn-ho-mode #mergeActionBar { display: none !important; }
   .wn-ho-modal .wn-ho-seg { display: flex; }
   .wn-ho-modal .wn-ho-seg button { flex: 1; padding: 9px 0; }
 }
+
+/* =====================
+   一覧（リスト表示）の関連資料（wn-list-related.js）
+   実線の枠＝関連付け済み、点線の枠＝自動で見つけた候補（ファイル詳細と同じ）
+   ===================== */
+.file-row-related {
+  flex: 0 0 var(--rowrel-w, 0px); min-width: 0; padding: 10px 12px;
+  display: flex; flex-direction: column; justify-content: center; align-items: flex-start;
+}
+.rowrel-off .file-row-related { display: none; }
+/* ノートPC幅では、関連資料を2枚並べられるようにコメント欄を少し詰める */
+@media (max-width: 1399px) and (min-width: 1300px) {
+  .file-list-view:not(.rowrel-off) .file-row-comments { flex-basis: 260px; max-width: 260px; }
+}
+/* 関連資料の分だけ名前の欄が狭くなるので、名前は2行まで、操作アイコンは折り返して見せる */
+.file-list-view .file-row .file-row-filename {
+  white-space: normal; overflow-wrap: anywhere; line-height: 1.5;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.file-list-view .file-row .file-row-meta { flex-wrap: wrap; row-gap: 4px; }
+
+.rowrel-head { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 6px; white-space: nowrap; }
+.rowrel-head span { font-weight: 400; margin-left: 2px; }
+.rowrel-cards { display: flex; gap: 8px; align-items: stretch; }
+.rowrel-card {
+  position: relative; flex: 0 0 132px; width: 132px; overflow: hidden;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--white);
+  transition: border-color var(--trans), box-shadow var(--trans);
+}
+.rowrel-card.is-suggest { border: 1.5px dashed #b9c1cf; }
+.rowrel-card:hover { border-color: var(--accent); box-shadow: 0 4px 14px rgba(99,91,255,.15); }
+.rowrel-card > a { display: block; color: inherit; border-radius: 9px; }
+.rowrel-card > a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rowrel-thumb {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  aspect-ratio: 4 / 3; overflow: hidden; background: #fff; border-bottom: 1px solid var(--border);
+}
+.rowrel-thumb > i { font-size: 28px; }
+.rowrel-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.rowrel-thumb img.is-photo { object-fit: cover; }
+.rowrel-ext {
+  position: absolute; left: 5px; bottom: 5px; padding: 0 5px; border-radius: 4px;
+  font-size: 10px; font-weight: 700; line-height: 1.5; color: #fff; background: rgba(10,37,64,.78);
+}
+.rowrel-name {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  margin: 5px 7px 7px; height: 34px; font-size: 12px; font-weight: 500; line-height: 17px; word-break: break-all;
+}
+.rowrel-add {
+  position: absolute; right: 5px; top: 5px; height: 26px; padding: 0 9px; border-radius: 13px;
+  background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; opacity: 0;
+  transition: opacity var(--trans), background var(--trans);
+}
+.rowrel-add:hover { background: var(--accent-dk); }
+.rowrel-card:hover .rowrel-add, .rowrel-add:focus-visible, .rowrel-pop .rowrel-add { opacity: 1; }
+.rowrel-add:disabled { opacity: .5 !important; cursor: default; }
+@media (hover: none) { .rowrel-add { opacity: 1; height: 32px; border-radius: 16px; } }
+.rowrel-more {
+  flex: 0 0 58px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg);
+  font-size: 12px; font-weight: 700; line-height: 1.5; color: var(--text); text-align: center;
+}
+.rowrel-more:hover { border-color: var(--accent); color: var(--accent); }
+.rowrel-more.is-only { flex: none; width: 84px; padding: 10px 4px; }
+.rowrel-none { font-size: 12px; color: var(--muted); }
+.rowrel-pick { font-size: 12px; font-weight: 700; color: var(--accent); }
+.rowrel-pick:hover { text-decoration: underline; }
+
+/* 「ほか○件」の小窓 */
+.rowrel-pop {
+  position: fixed; z-index: 250; width: min(470px, calc(100vw - 24px)); max-height: 80vh; overflow-y: auto;
+  padding: 12px 14px 14px; background: var(--white); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 10px 36px rgba(10,37,64,.24); outline: none;
+}
+.rowrel-pop-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.rowrel-pop-top .rowrel-head { margin: 0; }
+.rowrel-pop-x { width: 32px; height: 32px; border-radius: 8px; color: var(--muted); }
+.rowrel-pop-x:hover { background: var(--bg); color: var(--text); }
+.rowrel-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.rowrel-grid .rowrel-card { width: auto; }
+
+/* スマホ: ファイル名の下で横に送って見る */
+.file-list-view.ig-feed .file-row-related { display: block; padding: 8px 0 2px 14px; }
+.file-list-view.ig-feed.rowrel-off .file-row-related, .file-list-view.ig-feed .file-row-related:empty { display: none; }
+.file-list-view.ig-feed .rowrel-cards { overflow-x: auto; padding: 0 14px 6px 0; -webkit-overflow-scrolling: touch; }
+.file-list-view.ig-feed .rowrel-pick { display: inline-block; padding: 6px 0; }

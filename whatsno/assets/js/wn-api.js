@@ -1270,6 +1270,15 @@ async function wnGetRelations(fileId) {
   if (!res || !res.ok) return [];
   return (await res.json()).data ?? [];
 }
+/* 一覧の各行に出す関連資料をまとめて取得する（1回60件まで）。
+   返り値: { "<file_id>": [ {id, file_name, …, linked, match} ] } / 失敗は null（「関連なし」と区別する） */
+async function wnGetRelatedBulk(fileIds) {
+  try {
+    const res = await wnFetch(`/wn/files/related?ids=${fileIds.join(',')}`);
+    if (!res || !res.ok) return null;
+    return (await res.json()).data ?? null;
+  } catch { return null; }
+}
 async function wnAddRelation(fileId, relatedId) {
   const res = await wnFetch(`/wn/files/${fileId}/relations`, {
     method: 'POST',
