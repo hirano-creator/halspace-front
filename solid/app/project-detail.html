@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;900&family=Poppins:wght@700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
-  <link rel="stylesheet" href="../assets/css/app.css?v=20261210">
+  <link rel="stylesheet" href="../assets/css/app.css?v=20261224a">
   <!-- Three.js（3Dビューア用） r128: examples/js がグローバル THREE に追記される最後のバージョン -->
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
@@ -65,6 +65,10 @@
         <span class="top-bar-title" id="topBarTitle">プロジェクト詳細</span>
       </div>
       <div class="top-bar-right">
+        <!-- チャット画面の「案件を開く」から来たときだけ出す（project-detail.js） -->
+        <a href="chat.html" class="btn btn-sm btn-back-chat" id="btnBackToChat" style="display:none">
+          <i class="fa-solid fa-comments"></i> チャットに戻る
+        </a>
         <a href="dashboard.html" class="btn btn-ghost btn-sm">
           <i class="fa-solid fa-arrow-left"></i> 一覧に戻る
         </a>
@@ -498,6 +502,6 @@
 <script src="../assets/js/viewer.js"></script>
 <script src="../assets/js/chat-reply.js?v=20261210"></script>
 <script src="../assets/js/wn-send.js?v=20261201d"></script>
-<script src="../assets/js/pages/project-detail.js?v=20261221"></script>
+<script src="../assets/js/pages/project-detail.js?v=20261224a"></script>
 </body>
 </html>

@@ -7,6 +7,12 @@ if (isAdmin(user)) document.getElementById('adminLink').style.display = '';
 
 const params = new URLSearchParams(location.search);
 const projId = Number(params.get('id')) || 1;
+/* チャット画面の「案件を開く」から来たときは、元のチャットへ戻るボタンを出す。
+   どのチャットに戻るかはチャット画面側が控えている（chat.js の RETURN_KEY） */
+if (params.get('from') === 'chat' && canUseChat(user)) {
+  document.getElementById('btnBackToChat').style.display = '';
+  document.body.classList.add('from-chat');
+}
 let project  = null;
 let comments = [];
 let allModelers = [];
@@ -2048,7 +2054,10 @@ function canAccessChannel(ch) {
   return false;
 }
 
-let currentChannel = isModeler(user) ? 'modeler' : 'client';
+/* チャット画面から来たときは、そこで見ていたチャンネル（ch）を開く */
+let currentChannel = ['client', 'modeler'].includes(params.get('ch')) && canAccessChannel(params.get('ch'))
+  ? params.get('ch')
+  : (isModeler(user) ? 'modeler' : 'client');
 let pendingImages  = [];
 
 function initChatTabs() {

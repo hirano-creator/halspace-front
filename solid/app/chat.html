@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;900&family=Poppins:wght@700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
-  <link rel="stylesheet" href="../assets/css/app.css?v=20261210b">
+  <link rel="stylesheet" href="../assets/css/app.css?v=20261224a">
 </head>
 <body class="chat-page">
 <div class="app-layout">
@@ -102,14 +102,14 @@
           <div class="cr-conv-h">
             <button class="cr-back" id="btnBack"><i class="fa-solid fa-chevron-left"></i></button>
             <div id="convAvatar"></div>
-            <div class="t">
+            <button type="button" class="t" id="convHeadBtn">
               <b id="convTitle"></b>
               <span id="convSub"></span>
-            </div>
+            </button>
             <div class="cr-faces" id="convFaces"></div>
             <button class="cr-ib" id="btnRoomEdit" title="メンバー・グループ名の変更" style="display:none"><i class="fa-solid fa-user-gear"></i></button>
             <button class="cr-ib" id="btnPin" title="ピン留めを編集"><i class="fa-solid fa-thumbtack"></i></button>
-            <button class="cr-ib" id="btnOpenProject" title="プロジェクト詳細を開く" style="display:none"><i class="fa-solid fa-up-right-from-square"></i></button>
+            <button type="button" class="cr-open" id="btnOpenProject" title="案件詳細を開く" style="display:none">案件を開く<i class="fa-solid fa-chevron-right"></i></button>
           </div>
           <div class="cr-chtabs" id="convChannels" style="display:none;"></div>
           <div class="cr-pinbar" id="convPin" style="display:none;">
@@ -245,6 +245,6 @@
 <script src="../assets/js/api.js?v=20261021a"></script>
 <script src="../assets/js/notify-sound.js?v=20261021b"></script>
 <script src="../assets/js/chat-reply.js?v=20261210"></script>
-<script src="../assets/js/pages/chat.js?v=20261210b"></script>
+<script src="../assets/js/pages/chat.js?v=20261224a"></script>
 </body>
 </html>
