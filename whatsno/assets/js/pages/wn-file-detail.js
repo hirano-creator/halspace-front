@@ -22,6 +22,7 @@ let pdfGridOrder = null;        // 表示順（元のページ番号の配列）
 let pdfGridDragEndAt = 0;       // 直後の click を無視するための時刻
 
 let _activePdfRenderTask = null;  // 現在実行中のPDFレンダリングタスク（タイムアウト制御用）
+let _pptPassword         = null;  // パスワード付きPowerPointを開いたときの { id, value }（メモリ上だけ）
 let _pdfLoadGeneration   = 0;     // loadPdfPreview の呼び出し世代番号（古い呼び出しを無効化）
 
 /* ── ズーム状態 ── */
@@ -761,13 +762,71 @@ function escapeHtml(s) {
 /* PowerPoint: サーバー側で変換した PDF を ArrayBuffer で取得
    （表示は loadPdfPreview の PDF.js ビューアに合流） */
 async function wnFetchPptxPdfBuffer(id) {
-  const res = await wnFetch(`/wn/files/${id}/preview-pdf`);
+  const pw  = _pptPassword?.id === id ? _pptPassword.value : null;
+  const res = pw === null
+    ? await wnFetch(`/wn/files/${id}/preview-pdf`)
+    : await wnFetch(`/wn/files/${id}/preview-pdf`, { method: 'POST', body: JSON.stringify({ password: pw }) });
   if (!res) throw new Error('認証エラー');
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `スライド変換に失敗しました (HTTP ${res.status})`);
+    const e = new Error(err.error || `スライド変換に失敗しました (HTTP ${res.status})`);
+    if (pw !== null && res.status === 429) {
+      e.message = '入力の回数が多すぎます。1分ほど待ってからもう一度お試しください';
+      e.pptLock = 'too_many';
+    } else if (String(err.code || '').startsWith('password_')) {
+      e.pptLock = err.code;
+    }
+    if (e.pptLock) _pptPassword = null;
+    throw e;
   }
   return await res.arrayBuffer();
+}
+
+/* パスワード付き PowerPoint の入力欄。パスワードはこの画面を開いている間だけ覚える
+   （印刷でも使う）。sessionStorage などには保存しない。 */
+function showPptPasswordForm(err) {
+  const placeholder = document.getElementById('previewPlaceholder');
+  const unsupported = err.pptLock === 'password_unsupported';
+  const firstTime   = err.pptLock === 'password_required';
+  placeholder.style.display = '';
+  placeholder.innerHTML = `
+    <form class="ppt-lock" id="pptLockForm">
+      <i class="fa-solid fa-lock"></i>
+      <p class="ppt-lock-title">パスワード付きのPowerPointです</p>
+      <p class="ppt-lock-desc">${unsupported
+        ? 'この保護方式は画面で開けません。ダウンロードして PowerPoint で開いてください。'
+        : 'ファイルに設定されたパスワードを入力すると、ここで開けます。'}</p>
+      ${unsupported ? '' : `
+      <div class="ppt-lock-row">
+        <input type="password" id="pptLockInput" aria-label="ファイルのパスワード" placeholder="パスワード"
+               autocomplete="off" maxlength="255" required>
+        <button type="button" id="pptLockEye" aria-label="パスワードを表示"><i class="fa-solid fa-eye"></i></button>
+      </div>
+      <p class="ppt-lock-error" role="alert">${firstTime ? '' : h(err.message)}</p>
+      <button type="submit" class="btn btn-accent btn-sm">開く</button>`}
+      <button type="button" id="pptLockDownload" class="btn btn-ghost btn-sm">
+        <i class="fa-solid fa-download"></i> ダウンロードして確認
+      </button>
+    </form>`;
+  document.getElementById('pptLockDownload').addEventListener('click', () => wnDownload(fileId));
+  if (unsupported) return;
+
+  const input = document.getElementById('pptLockInput');
+  document.getElementById('pptLockEye').addEventListener('click', e => {
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    e.currentTarget.setAttribute('aria-label', show ? 'パスワードを隠す' : 'パスワードを表示');
+    e.currentTarget.querySelector('i').className = `fa-solid ${show ? 'fa-eye-slash' : 'fa-eye'}`;
+  });
+  document.getElementById('pptLockForm').addEventListener('submit', e => {
+    e.preventDefault();
+    _pptPassword = { id: fileId, value: input.value };
+    placeholder.innerHTML = `
+      <i class="fa-regular fa-file-powerpoint"></i>
+      <p id="previewHint">スライドを変換中…</p>`;
+    loadPdfPreview(1);
+  });
+  if (!firstTime) input.focus();
 }
 
 /* PDF ページナビゲーション */
@@ -1584,6 +1643,10 @@ img{max-width:100%;}table{border-collapse:collapse;}td,th{border:1px solid #000;
 </head><body>${result.value}</body></html>`);
     }
   } catch (e) {
+    if (e.pptLock) {
+      wnShowToast('パスワード付きのファイルです。画面でパスワードを入力して開いてから印刷してください', 'danger');
+      return;
+    }
     console.error('office print error:', e);
     wnShowToast('印刷できませんでした（' + e.message + '）。ダウンロードして Excel / Word から印刷してください', 'danger');
   }
@@ -2438,7 +2501,9 @@ async function loadPdfPreview(attempt) {
       buffer = await cachedBlob.arrayBuffer();
     } else if (isPpt) {
       /* PowerPoint はサーバー側で PDF 変換したものを取得（初回は変換に時間がかかる） */
-      hintEl().textContent = 'スライドをPDFに変換中…（初回は1分ほどかかることがあります）';
+      hintEl().textContent = _pptPassword
+        ? 'スライドをPDFに変換中…（1分ほどかかることがあります）'
+        : 'スライドをPDFに変換中…（初回は1分ほどかかることがあります）';
       buffer = await wnFetchPptxPdfBuffer(fileId);
     } else {
       buffer = await wnFetchFileBuffer(fileId, {
@@ -2544,6 +2609,8 @@ async function loadPdfPreview(attempt) {
   } catch (e) {
     /* 新しいロードに追い越された場合はエラー処理をしない */
     if (gen !== _pdfLoadGeneration) return;
+
+    if (e.pptLock) { showPptPasswordForm(e); return; }
 
     console.error(`PDF preview error (attempt ${attempt}):`, e);
 
