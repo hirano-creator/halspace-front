@@ -58,7 +58,7 @@ function clearReturnState() {
 function openProject(key) {
   /* 添付予定のファイルは控えておけないので、消える前に確認する */
   if (pendingImages.length
-      && !confirm('添付したファイルはまだ送信されていません。案件を開くと添付は外れます。よろしいですか？')) return;
+      && !confirm('添付したファイルはまだ送信されていません。プロジェクトを開くと添付は外れます。よろしいですか？')) return;
   try {
     sessionStorage.setItem(RETURN_KEY, JSON.stringify({
       uid: user.id,
@@ -202,7 +202,7 @@ function roomRow(r) {
         ${unread ? `<span class="cr-badge">${r.unread}</span>` : ''}
       </div>
     </div>
-    ${r.kind === 'project' ? `<button type="button" class="cr-room-open" data-open="${r.key}" title="案件詳細を開く" aria-label="案件詳細を開く"><span>案件を開く</span><i class="fa-solid fa-arrow-right"></i></button>` : ''}
+    ${r.kind === 'project' ? `<button type="button" class="cr-room-open" data-open="${r.key}" title="プロジェクト詳細を開く" aria-label="プロジェクト詳細を開く"><span>プロジェクト</span><i class="fa-solid fa-arrow-right"></i></button>` : ''}
   </div>`;
 }
 
@@ -226,7 +226,7 @@ function renderRooms() {
   box.innerHTML = html || '<div class="cr-empty-list">チャットがありません</div>';
   box.querySelectorAll('[data-key]').forEach(el =>
     el.addEventListener('click', () => openRoom(el.dataset.key)));
-  /* 行の「案件を開く」はチャットを開かずに案件詳細へ移る */
+  /* 行の「プロジェクト」ボタンはチャットを開かずに案件詳細へ移る */
   box.querySelectorAll('[data-open]').forEach(btn => btn.addEventListener('click', e => {
     e.stopPropagation();
     openProject(btn.dataset.open);
@@ -313,7 +313,7 @@ function renderConv(channels) {
   $('btnOpenProject').style.display = isProject ? '' : 'none';
   $('btnOpenProject').dataset.key = activeKey;   // 別のチャットを読み込み中でも、見出しに出ている案件を開く
   $('convHeadBtn').disabled = !isProject;
-  $('convHeadBtn').title = isProject ? '案件詳細を開く' : '';
+  $('convHeadBtn').title = isProject ? 'プロジェクト詳細を開く' : '';
 
   $('msgInput').placeholder = `メッセージを入力… （${r.name}）`;
 }

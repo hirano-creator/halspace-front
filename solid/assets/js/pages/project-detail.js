@@ -7,7 +7,7 @@ if (isAdmin(user)) document.getElementById('adminLink').style.display = '';
 
 const params = new URLSearchParams(location.search);
 const projId = Number(params.get('id')) || 1;
-/* チャット画面の「案件を開く」から来たときは、元のチャットへ戻るボタンを出す。
+/* チャット画面の「プロジェクトを開く」から来たときは、元のチャットへ戻るボタンを出す。
    どのチャットに戻るかはチャット画面側が控えている（chat.js の RETURN_KEY） */
 if (params.get('from') === 'chat' && canUseChat(user)) {
   document.getElementById('btnBackToChat').style.display = '';
