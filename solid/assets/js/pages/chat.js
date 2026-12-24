@@ -39,6 +39,42 @@ const LIST_MIN = 250, LIST_MAX = 660, LIST_DEFAULT = 388;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+/* ===== 案件詳細との行き来 =====
+   案件詳細へ移るときに、開いていたチャット・チャンネル・書きかけの文を控えておき、
+   次にこのタブでチャット画面を開いたときに一度だけ元に戻す。 */
+const RETURN_KEY = 'solid_chat_return';
+
+function takeReturnState() {
+  try {
+    const s = JSON.parse(sessionStorage.getItem(RETURN_KEY) || 'null');
+    /* 同じタブで別の人がログインし直した場合は使わない */
+    return s && Number(s.uid) === Number(user.id) ? s : null;
+  } catch { return null; }
+}
+function clearReturnState() {
+  try { sessionStorage.removeItem(RETURN_KEY); } catch { /* 控えが残るだけ */ }
+}
+
+function openProject(key) {
+  /* 添付予定のファイルは控えておけないので、消える前に確認する */
+  if (pendingImages.length
+      && !confirm('添付したファイルはまだ送信されていません。案件を開くと添付は外れます。よろしいですか？')) return;
+  try {
+    sessionStorage.setItem(RETURN_KEY, JSON.stringify({
+      uid: user.id,
+      key: activeKey,
+      channel: activeRoom?.kind === 'project' ? activeChannel : null,
+      conv: $('chatShell').classList.contains('show-conv'),
+      draft: $('msgInput').value,
+      reply: replyTo?.id ?? null,
+    }));
+  } catch { /* 控えられなくても移動はできる */ }
+
+  const q = new URLSearchParams({ id: String(key).replace(/^p/, ''), from: 'chat' });
+  if (key === activeKey && activeChannel) q.set('ch', activeChannel);
+  location.href = `project-detail.html?${q}`;
+}
+
 /* ===== 表示ヘルパー ===== */
 
 const STATUS_LABEL = {
@@ -116,6 +152,18 @@ async function loadRooms(autoOpenFirst = false) {
     updateNavBadge();
     /* 起動直後だけ、先頭のルームを開いておく（狭い画面では一覧のまま） */
     if (autoOpenFirst && !activeKey) {
+      const back = takeReturnState();
+      clearReturnState();
+      if (back) {
+        $('msgInput').value = back.draft ?? '';
+        fitInput();
+        /* スマホで一覧から移った場合は、会話を開かず一覧に戻す */
+        if ((back.conv || window.innerWidth > 900) && rooms.some(r => r.key === back.key)) {
+          await openRoom(back.key, back.channel);
+          if (back.reply) startReply(Number(back.reply));
+          return;
+        }
+      }
       const first = rooms.find(r => !r.archived);
       if (first && window.innerWidth > 900) await openRoom(first.key);
     }
@@ -154,6 +202,7 @@ function roomRow(r) {
         ${unread ? `<span class="cr-badge">${r.unread}</span>` : ''}
       </div>
     </div>
+    ${r.kind === 'project' ? `<button type="button" class="cr-room-open" data-open="${r.key}" title="案件詳細を開く" aria-label="案件詳細を開く"><span>案件を開く</span><i class="fa-solid fa-arrow-right"></i></button>` : ''}
   </div>`;
 }
 
@@ -177,6 +226,11 @@ function renderRooms() {
   box.innerHTML = html || '<div class="cr-empty-list">チャットがありません</div>';
   box.querySelectorAll('[data-key]').forEach(el =>
     el.addEventListener('click', () => openRoom(el.dataset.key)));
+  /* 行の「案件を開く」はチャットを開かずに案件詳細へ移る */
+  box.querySelectorAll('[data-open]').forEach(btn => btn.addEventListener('click', e => {
+    e.stopPropagation();
+    openProject(btn.dataset.open);
+  }));
 }
 
 /* ===== 会話 ===== */
@@ -254,15 +308,12 @@ function renderConv(channels) {
     $('convPin').style.display = 'none';
   }
 
-  /* プロジェクト詳細へのリンク */
-  const openBtn = $('btnOpenProject');
-  if (r.kind === 'project') {
-    const id = String(activeKey).replace(/^p/, '');
-    openBtn.style.display = 'grid';
-    openBtn.onclick = () => { location.href = `project-detail.html?id=${id}`; };
-  } else {
-    openBtn.style.display = 'none';
-  }
+  /* 案件詳細へ移るボタン。物件名の部分を押しても移れる（グループ・DMには案件がない） */
+  const isProject = r.kind === 'project';
+  $('btnOpenProject').style.display = isProject ? '' : 'none';
+  $('btnOpenProject').dataset.key = activeKey;   // 別のチャットを読み込み中でも、見出しに出ている案件を開く
+  $('convHeadBtn').disabled = !isProject;
+  $('convHeadBtn').title = isProject ? '案件詳細を開く' : '';
 
   $('msgInput').placeholder = `メッセージを入力… （${r.name}）`;
 }
@@ -804,10 +855,11 @@ $('crSplit').addEventListener('dblclick', () => {
 /* ===== 入力まわり ===== */
 
 const input = $('msgInput');
-input.addEventListener('input', () => {
+function fitInput() {
   input.style.height = 'auto';
   input.style.height = Math.min(input.scrollHeight, 140) + 'px';
-});
+}
+input.addEventListener('input', fitInput);
 input.addEventListener('keydown', e => {
   if (isChatSendKey(e)) {
     e.preventDefault();
@@ -864,6 +916,12 @@ $('roomSearch').addEventListener('input', e => {
   searchWord = e.target.value.trim();
   renderRooms();
 });
+
+['btnOpenProject', 'convHeadBtn'].forEach(id =>
+  $(id).addEventListener('click', () => { if (activeRoom?.kind === 'project') openProject($('btnOpenProject').dataset.key); }));
+
+/* ブラウザの「戻る」で画面がそのまま復元されたときは、控えを使わないので捨てる */
+window.addEventListener('pageshow', e => { if (e.persisted) clearReturnState(); });
 
 $('btnBack').addEventListener('click', () => {
   $('chatShell').classList.remove('show-conv');
